@@ -102,3 +102,24 @@ def create_system_check(payload: SystemCheckCreate):
         return {"item": (response.data or [None])[0]}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"שגיאה בכתיבה ל-Supabase: {str(exc)}")
+
+
+@app.get("/api/checks/count")
+def count_system_checks():
+    """Return the total number of records in system_checks."""
+    client = get_supabase_client()
+    if client is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Supabase לא מוגדר עדיין. יש להזין SUPABASE_URL ו-SUPABASE_KEY בקובץ .env",
+        )
+    try:
+        response = (
+            client.table("system_checks")
+            .select("id", count="exact")
+            .execute()
+        )
+        total = response.count if response.count is not None else len(response.data or [])
+        return {"count": total}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"שגיאה בספירת רשומות מ-Supabase: {str(exc)}")
