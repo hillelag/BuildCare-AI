@@ -58,6 +58,10 @@ CREATE TABLE IF NOT EXISTS system_checks (
   message TEXT NOT NULL,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT ALL ON TABLE public.system_checks TO anon, authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
 ```
 
 ### 4. בנייה והרצה עם Docker
