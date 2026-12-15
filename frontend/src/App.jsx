@@ -11,6 +11,7 @@ export default function App() {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const [checksCount, setChecksCount] = useState(null);
 
   async function fetchHealth() {
     setHealthError("");
@@ -36,6 +37,21 @@ export default function App() {
       setChecks(data.items || []);
     } catch (err) {
       setChecksError(err.message);
+    }
+  }
+
+  async function fetchChecksCount() {
+    setFeedback("");
+    try {
+      const res = await fetch(`${API_URL}/api/checks/count`);
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || `HTTP ${res.status}`);
+      }
+      setChecksCount(data.count);
+      setFeedback(`סה"כ רשומות ב-Supabase: ${data.count}`);
+    } catch (err) {
+      setFeedback(`שגיאה בספירת רשומות: ${err.message}`);
     }
   }
 
@@ -142,6 +158,13 @@ export default function App() {
               }}
             >
               רענן סטטוס ונתונים
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={fetchChecksCount}
+            >
+              ספור רשומות ב-Supabase{checksCount !== null ? ` (${checksCount})` : ""}
             </button>
           </div>
           {feedback && <p className="muted">{feedback}</p>}
