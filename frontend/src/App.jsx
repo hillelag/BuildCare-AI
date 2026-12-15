@@ -55,6 +55,24 @@ export default function App() {
     }
   }
 
+  async function fetchLatestCheck() {
+    setFeedback("");
+    try {
+      const res = await fetch(`${API_URL}/api/checks/latest`);
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || `HTTP ${res.status}`);
+      }
+      if (data.item) {
+        setFeedback(`רשומה אחרונה: ${data.item.author} — "${data.item.message}"`);
+      } else {
+        setFeedback("אין רשומות במסד הנתונים עדיין.");
+      }
+    } catch (err) {
+      setFeedback(`שגיאה בשליפת רשומה אחרונה: ${err.message}`);
+    }
+  }
+
   useEffect(() => {
     fetchHealth();
     fetchChecks();
@@ -165,6 +183,13 @@ export default function App() {
               onClick={fetchChecksCount}
             >
               ספור רשומות ב-Supabase{checksCount !== null ? ` (${checksCount})` : ""}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={fetchLatestCheck}
+            >
+              שלוף רשומה אחרונה
             </button>
           </div>
           {feedback && <p className="muted">{feedback}</p>}

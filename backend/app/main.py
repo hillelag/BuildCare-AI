@@ -123,3 +123,24 @@ def count_system_checks():
         return {"count": total}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"שגיאה בספירת רשומות מ-Supabase: {str(exc)}")
+@app.get("/api/checks/latest")
+def get_latest_system_check():
+    """Return the most recent record in system_checks."""
+    client = get_supabase_client()
+    if client is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Supabase לא מוגדר עדיין. יש להזין SUPABASE_URL ו-SUPABASE_KEY בקובץ .env",
+        )
+    try:
+        response = (
+            client.table("system_checks")
+            .select("*")
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        items = response.data or []
+        return {"item": items[0] if items else None}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"שגיאה בשליפת הרשומה האחרונה: {str(exc)}")
