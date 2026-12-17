@@ -144,3 +144,29 @@ def get_latest_system_check():
         return {"item": items[0] if items else None}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"שגיאה בשליפת הרשומה האחרונה: {str(exc)}")
+
+
+@app.get("/api/checks/authors")
+def list_system_check_authors():
+    """Return unique team members who submitted records in system_checks."""
+    client = get_supabase_client()
+    if client is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Supabase לא מוגדר עדיין. יש להזין SUPABASE_URL ו-SUPABASE_KEY בקובץ .env",
+        )
+    try:
+        response = (
+            client.table("system_checks")
+            .select("author")
+            .order("created_at", desc=True)
+            .execute()
+        )
+        authors = []
+        for row in response.data or []:
+            name = (row.get("author") or "").strip()
+            if name and name not in authors:
+                authors.append(name)
+        return {"authors": authors, "count": len(authors)}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"שגיאה בשליפת אנשי צוות: {str(exc)}")
