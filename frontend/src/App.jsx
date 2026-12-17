@@ -73,6 +73,24 @@ export default function App() {
     }
   }
 
+  async function fetchCheckAuthors() {
+    setFeedback("");
+    try {
+      const res = await fetch(`${API_URL}/api/checks/authors`);
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || `HTTP ${res.status}`);
+      }
+      if (data.authors && data.authors.length > 0) {
+        setFeedback(`אנשי צוות ששלחו בדיקות (${data.count}): ${data.authors.join(", ")}`);
+      } else {
+        setFeedback("אין אנשי צוות רשומים עדיין.");
+      }
+    } catch (err) {
+      setFeedback(`שגיאה בשליפת אנשי צוות: ${err.message}`);
+    }
+  }
+
   useEffect(() => {
     fetchHealth();
     fetchChecks();
@@ -190,6 +208,13 @@ export default function App() {
               onClick={fetchLatestCheck}
             >
               שלוף רשומה אחרונה
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={fetchCheckAuthors}
+            >
+              הצג אנשי צוות פעילים
             </button>
           </div>
           {feedback && <p className="muted">{feedback}</p>}
