@@ -46,7 +46,7 @@ export default function App() {
 
   // Service Requests & AI state (Sprints 2 & 3)
   const [requests, setRequests] = useState([]);
-  const [reqForm, setReqForm] = useState({ building_id: "", apartment_label: "דירה 4", title: "", description: "", location: "לובי", reporter_name: "דייר" });
+  const [reqForm, setReqForm] = useState({ building_id: "", apartment_label: "", title: "", description: "", location: "לובי" });
   const [aiPreview, setAiPreview] = useState(null);
   const [statusFilter, setStatusFilter] = useState("הכל");
   const [priorityFilter, setPriorityFilter] = useState("הכל");
@@ -218,11 +218,13 @@ export default function App() {
       const payload = {
         ...reqForm,
         building_id: reqForm.building_id ? Number(reqForm.building_id) : null,
+        apartment_label: reqForm.apartment_label.trim() || "שטח ציבורי",
+        reporter_name: currentUser?.full_name || "דייר",
       };
       const data = await apiFetch("/api/requests", { method: "POST", body: JSON.stringify(payload) });
       setAiPreview(data.ai_classification);
       notify("ok", `קריאת השירות נפתחה וסווגה כ-${data.ai_classification?.category || "כללי"}!`);
-      setReqForm({ building_id: "", apartment_label: "דירה 4", title: "", description: "", location: "לובי", reporter_name: "דייר" });
+      setReqForm({ building_id: "", apartment_label: "", title: "", description: "", location: "לובי" });
       await loadAll();
     } catch (err) {
       notify("err", err.message);
@@ -522,6 +524,19 @@ export default function App() {
                 <label>מיקום</label>
                 <input value={reqForm.location} onChange={(e) => setReqForm({ ...reqForm, location: e.target.value })} />
               </div>
+              <div className="field">
+                <label>בניין</label>
+                <select aria-label="בניין" value={reqForm.building_id} onChange={(e) => setReqForm({ ...reqForm, building_id: e.target.value })}>
+                  <option value="">לא נבחר בניין</option>
+                  {buildings.map((b) => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label>דירה (ריק = שטח ציבורי)</label>
+                <input aria-label="דירה" value={reqForm.apartment_label} onChange={(e) => setReqForm({ ...reqForm, apartment_label: e.target.value })} placeholder="דירה 5" />
+              </div>
               <div className="actions">
                 <button className="btn" type="submit">שלח קריאת שירות</button>
                 <button className="btn secondary" type="button" onClick={handleAIClassify}>בדוק סיווג AI</button>
@@ -583,7 +598,7 @@ export default function App() {
                           {r.status} • {r.category} ({r.priority})
                         </span>
                       </div>
-                      <div className="muted">{r.description} • מיקום: {r.location}</div>
+                      <div className="muted">{r.description} • מיקום: {r.location} • {r.apartment_label} • דווח על ידי: {r.reporter_name}</div>
                       {r.assigned_vendor && (
                         <div className="muted" style={{ marginTop: "0.25rem" }}>
                           ספק משויך: <strong>{r.assigned_vendor}</strong>
