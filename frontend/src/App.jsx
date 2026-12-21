@@ -2,224 +2,574 @@ import { useEffect, useState } from "react";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
+const TABS = [
+  { id: "dashboard", label: "דשבורד KPIs" },
+  { id: "auth", label: "הזדהות ומשתמשים" },
+  { id: "buildings", label: "בניינים ודירות" },
+  { id: "requests", label: "קריאות שירות ו-AI" },
+  { id: "vendors", label: "ספקים" },
+  { id: "community", label: "לוח מודעות וכספים" },
+];
+
 export default function App() {
+  const [activeTab, setActiveTab] = useState("dashboard");
   const [health, setHealth] = useState(null);
-  const [healthError, setHealthError] = useState("");
-  const [checks, setChecks] = useState([]);
-  const [checksError, setChecksError] = useState("");
-  const [author, setAuthor] = useState("");
-  const [message, setMessage] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [feedback, setFeedback] = useState("");
-  const [checksCount, setChecksCount] = useState(null);
+  const [summary, setSummary] = useState(null);
+  const [feedback, setFeedback] = useState({ type: "", text: "" });
 
-  async function fetchHealth() {
-    setHealthError("");
+  // Auth state (Sprint 1)
+  const [currentUser, setCurrentUser] = useState(null);
+  const [regForm, setRegForm] = useState({ full_name: "", email: "", password: "", role: "tenant", apartment_label: "" });
+  const [loginForm, setLoginForm] = useState({ email: "", password: "" });
+
+  // Buildings & Apartments state (Sprint 1)
+  const [buildings, setBuildings] = useState([]);
+  const [buildingForm, setBuildingForm] = useState({ name: "", address: "", floors: 4, units_per_floor: 2 });
+  const [selectedApartments, setSelectedApartments] = useState([]);
+  const [selectedBuildingName, setSelectedBuildingName] = useState("");
+
+  // Service Requests & AI state (Sprints 2 & 3)
+  const [requests, setRequests] = useState([]);
+  const [reqForm, setReqForm] = useState({ building_id: "", apartment_label: "דירה 4", title: "", description: "", location: "לובי", reporter_name: "דייר" });
+  const [aiPreview, setAiPreview] = useState(null);
+
+  // Vendors state (Sprint 2)
+  const [vendors, setVendors] = useState([]);
+  const [vendorForm, setVendorForm] = useState({ name: "", specialty: "אינסטלציה", phone: "" });
+
+  // Announcements & Billing state (Sprint 3)
+  const [announcements, setAnnouncements] = useState([]);
+  const [annForm, setAnnForm] = useState({ title: "", body: "", author: "ועד הבית", is_urgent: false });
+  const [charges, setCharges] = useState([]);
+  const [chargeForm, setChargeForm] = useState({ apartment_label: "דירה 1", title: "דמי ועד חודשיים", amount: 350 });
+
+  function notify(type, text) {
+    setFeedback({ type, text });
+  }
+
+  async function apiFetch(path, options = {}) {
+    const res = await fetch(`${API_URL}${path}`, {
+      headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+      ...options,
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    return data;
+  }
+
+  async function loadAll() {
     try {
-      const res = await fetch(`${API_URL}/api/health`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      setHealth(data);
-    } catch (err) {
+      const h = await apiFetch("/api/health");
+      setHealth(h);
+    } catch {
       setHealth(null);
-      setHealthError(`לא ניתן להתחבר ל-Backend (${err.message})`);
     }
-  }
-
-  async function fetchChecks() {
-    setChecksError("");
     try {
-      const res = await fetch(`${API_URL}/api/checks`);
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.detail || `HTTP ${res.status}`);
-      }
-      setChecks(data.items || []);
-    } catch (err) {
-      setChecksError(err.message);
-    }
-  }
-
-  async function fetchChecksCount() {
-    setFeedback("");
-    try {
-      const res = await fetch(`${API_URL}/api/checks/count`);
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.detail || `HTTP ${res.status}`);
-      }
-      setChecksCount(data.count);
-      setFeedback(`סה"כ רשומות ב-Supabase: ${data.count}`);
-    } catch (err) {
-      setFeedback(`שגיאה בספירת רשומות: ${err.message}`);
-    }
-  }
-
-  async function fetchLatestCheck() {
-    setFeedback("");
-    try {
-      const res = await fetch(`${API_URL}/api/checks/latest`);
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.detail || `HTTP ${res.status}`);
-      }
-      if (data.item) {
-        setFeedback(`רשומה אחרונה: ${data.item.author} — "${data.item.message}"`);
-      } else {
-        setFeedback("אין רשומות במסד הנתונים עדיין.");
-      }
-    } catch (err) {
-      setFeedback(`שגיאה בשליפת רשומה אחרונה: ${err.message}`);
+      const [sum, bld, reqs, vnd, ann, bil] = await Promise.allSettled([
+        apiFetch("/api/dashboard/summary"),
+        apiFetch("/api/buildings"),
+        apiFetch("/api/requests"),
+        apiFetch("/api/vendors"),
+        apiFetch("/api/announcements"),
+        apiFetch("/api/billing"),
+      ]);
+      if (sum.status === "fulfilled") setSummary(sum.value);
+      if (bld.status === "fulfilled") setBuildings(bld.value.items || []);
+      if (reqs.status === "fulfilled") setRequests(reqs.value.items || []);
+      if (vnd.status === "fulfilled") setVendors(vnd.value.items || []);
+      if (ann.status === "fulfilled") setAnnouncements(ann.value.items || []);
+      if (bil.status === "fulfilled") setCharges(bil.value.items || []);
+    } catch {
+      // handled per-call
     }
   }
 
   useEffect(() => {
-    fetchHealth();
-    fetchChecks();
+    loadAll();
   }, []);
 
-  async function handleSubmit(e) {
+  async function handleRegister(e) {
     e.preventDefault();
-    if (!author.trim() || !message.trim()) return;
-
-    setLoading(true);
-    setFeedback("");
     try {
-      const res = await fetch(`${API_URL}/api/checks`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ author, message }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.detail || `HTTP ${res.status}`);
-      }
-      setMessage("");
-      setFeedback("הרשומה נשמרה בהצלחה ב-Supabase!");
-      await fetchChecks();
+      const data = await apiFetch("/api/auth/register", { method: "POST", body: JSON.stringify(regForm) });
+      setCurrentUser(data.user);
+      notify("ok", `נרשמת והתחברת בהצלחה: ${data.user.full_name}`);
+      setRegForm({ full_name: "", email: "", password: "", role: "tenant", apartment_label: "" });
     } catch (err) {
-      setFeedback(`שגיאה בשמירה: ${err.message}`);
-    } finally {
-      setLoading(false);
+      notify("err", err.message);
+    }
+  }
+
+  async function handleLogin(e) {
+    e.preventDefault();
+    try {
+      const data = await apiFetch("/api/auth/login", { method: "POST", body: JSON.stringify(loginForm) });
+      setCurrentUser(data.user);
+      notify("ok", `ברוך הבא, ${data.user.full_name} (${data.user.role})`);
+      setLoginForm({ email: "", password: "" });
+    } catch (err) {
+      notify("err", err.message);
+    }
+  }
+
+  async function handleCreateBuilding(e) {
+    e.preventDefault();
+    try {
+      await apiFetch("/api/buildings", {
+        method: "POST",
+        body: JSON.stringify({
+          ...buildingForm,
+          floors: Number(buildingForm.floors),
+          units_per_floor: Number(buildingForm.units_per_floor),
+        }),
+      });
+      notify("ok", "הבניין והדירות נוצרו בהצלחה ב-Supabase!");
+      setBuildingForm({ name: "", address: "", floors: 4, units_per_floor: 2 });
+      await loadAll();
+    } catch (err) {
+      notify("err", err.message);
+    }
+  }
+
+  async function handleViewApartments(building) {
+    try {
+      const data = await apiFetch(`/api/buildings/${building.id}/apartments`);
+      setSelectedBuildingName(building.name);
+      setSelectedApartments(data.items || []);
+    } catch (err) {
+      notify("err", err.message);
+    }
+  }
+
+  async function handleAIClassify() {
+    if (!reqForm.description.trim() && !reqForm.title.trim()) return;
+    try {
+      const data = await apiFetch("/api/ai/classify", {
+        method: "POST",
+        body: JSON.stringify({ title: reqForm.title, description: reqForm.description || reqForm.title }),
+      });
+      setAiPreview(data);
+    } catch (err) {
+      notify("err", err.message);
+    }
+  }
+
+  async function handleCreateRequest(e) {
+    e.preventDefault();
+    try {
+      const payload = {
+        ...reqForm,
+        building_id: reqForm.building_id ? Number(reqForm.building_id) : null,
+      };
+      const data = await apiFetch("/api/requests", { method: "POST", body: JSON.stringify(payload) });
+      setAiPreview(data.ai_classification);
+      notify("ok", `קריאת השירות נפתחה וסווגה כ-${data.ai_classification?.category || "כללי"}!`);
+      setReqForm({ building_id: "", apartment_label: "דירה 4", title: "", description: "", location: "לובי", reporter_name: "דייר" });
+      await loadAll();
+    } catch (err) {
+      notify("err", err.message);
+    }
+  }
+
+  async function handleUpdateRequestStatus(id, status) {
+    try {
+      await apiFetch(`/api/requests/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
+      notify("ok", `סטטוס קריאה #${id} עודכן ל-"${status}"`);
+      await loadAll();
+    } catch (err) {
+      notify("err", err.message);
+    }
+  }
+
+  async function handleCreateVendor(e) {
+    e.preventDefault();
+    try {
+      await apiFetch("/api/vendors", { method: "POST", body: JSON.stringify(vendorForm) });
+      notify("ok", "הספק נוסף בהצלחה!");
+      setVendorForm({ name: "", specialty: "אינסטלציה", phone: "" });
+      await loadAll();
+    } catch (err) {
+      notify("err", err.message);
+    }
+  }
+
+  async function handleCreateAnnouncement(e) {
+    e.preventDefault();
+    try {
+      await apiFetch("/api/announcements", { method: "POST", body: JSON.stringify(annForm) });
+      notify("ok", "ההודעה פורסמה בלוח המודעות!");
+      setAnnForm({ title: "", body: "", author: "ועד הבית", is_urgent: false });
+      await loadAll();
+    } catch (err) {
+      notify("err", err.message);
+    }
+  }
+
+  async function handleCreateCharge(e) {
+    e.preventDefault();
+    try {
+      await apiFetch("/api/billing", {
+        method: "POST",
+        body: JSON.stringify({ ...chargeForm, amount: Number(chargeForm.amount) }),
+      });
+      notify("ok", "החיוב נוצר בהצלחה!");
+      await loadAll();
+    } catch (err) {
+      notify("err", err.message);
+    }
+  }
+
+  async function handlePayCharge(id) {
+    try {
+      await apiFetch(`/api/billing/${id}/pay`, { method: "PATCH" });
+      notify("ok", `חיוב #${id} שולם בהצלחה!`);
+      await loadAll();
+    } catch (err) {
+      notify("err", err.message);
     }
   }
 
   return (
     <main className="container">
-      <header className="header">
-        <span className="badge">שלב ג1 — תשתית בסיס</span>
-        <h1>BuildCare AI</h1>
-        <p>פלטפורמת Web חכמה לניהול ואחזקת בנייני מגורים</p>
+      <header className="topbar">
+        <div className="brand">
+          <h1>BuildCare AI</h1>
+          <p>פלטפורמת Web חכמה לניהול ואחזקת בנייני מגורים</p>
+        </div>
+        <div className="status-row">
+          <span className={`status-pill ${health ? "status-ok" : "status-err"}`}>
+            {health ? "Backend: מחובר ופעיל" : "Backend: לא זמין"}
+          </span>
+          <span className={`status-pill ${health?.supabase_connected ? "status-ok" : "status-warn"}`}>
+            {health?.supabase_connected ? "Supabase: מחובר למסד הנתונים" : "Supabase: ממתין לטבלאות"}
+          </span>
+          {currentUser && (
+            <span className="status-pill status-ok">
+              מחובר: {currentUser.full_name} ({currentUser.role})
+            </span>
+          )}
+        </div>
       </header>
 
-      <section className="grid">
-        <div className="card">
-          <h2>סטטוס שרת Backend (FastAPI)</h2>
-          {health ? (
-            <span className="status-pill status-ok">מחובר ופעיל</span>
-          ) : (
-            <span className="status-pill status-err">לא זמין</span>
-          )}
-          <p className="muted">
-            {healthError || `כתובת API: ${API_URL}`}
-          </p>
+      <nav className="tabs" aria-label="תפריט ראשי">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className={`tab-btn ${activeTab === t.id ? "active" : ""}`}
+            onClick={() => setActiveTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
+      {feedback.text && (
+        <div className={`alert-banner ${feedback.type === "err" ? "status-err" : "status-ok"}`}>
+          {feedback.text}
         </div>
+      )}
 
-        <div className="card">
-          <h2>סטטוס בסיס נתונים (Supabase)</h2>
-          {health?.supabase_connected ? (
-            <span className="status-pill status-ok">מחובר למסד הנתונים</span>
-          ) : (
-            <span className="status-pill status-warn">ממתין להגדרה</span>
-          )}
-          <p className="muted">
-            {health?.database_message || "בודק חיבור לבסיס הנתונים..."}
-          </p>
-        </div>
-      </section>
+      {activeTab === "dashboard" && (
+        <section>
+          <div className="kpi-grid">
+            <div className="kpi-card">
+              <div className="kpi-label">בניינים מנוהלים</div>
+              <div className="kpi-value">{summary?.buildings_count ?? 0}</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">סה"כ דירות</div>
+              <div className="kpi-value">{summary?.total_units ?? 0}</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">קריאות פתוחות</div>
+              <div className="kpi-value">{summary?.open_requests ?? 0}</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">קריאות שטופלו</div>
+              <div className="kpi-value">{summary?.closed_requests ?? 0}</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">התראות בטיחות (AI)</div>
+              <div className="kpi-value">{summary?.safety_alerts ?? 0}</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">ספקים רשומים</div>
+              <div className="kpi-value">{summary?.vendors_count ?? 0}</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">סה"כ גבייה שבוצעה</div>
+              <div className="kpi-value">₪{summary?.total_paid ?? 0}</div>
+            </div>
+          </div>
 
-      <section className="card">
-        <h2>בדיקת תשתית מקצה לקצה (כתיבה ל-Supabase)</h2>
-        <form className="form" onSubmit={handleSubmit}>
-          <div className="field">
-            <label htmlFor="author">שם איש הצוות</label>
-            <input
-              id="author"
-              type="text"
-              placeholder="למשל: הלל"
-              value={author}
-              onChange={(e) => setAuthor(e.target.value)}
-              required
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="message">הודעת בדיקה</label>
-            <input
-              id="message"
-              type="text"
-              placeholder="למשל: בדיקת חיבור Docker + FastAPI + Supabase"
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              required
-            />
-          </div>
-          <div className="actions">
-            <button type="submit" disabled={loading}>
-              {loading ? "שולח..." : "שלח ושמור ב-Supabase"}
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => {
-                fetchHealth();
-                fetchChecks();
-              }}
-            >
-              רענן סטטוס ונתונים
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              onClick={fetchChecksCount}
-            >
-              ספור רשומות ב-Supabase{checksCount !== null ? ` (${checksCount})` : ""}
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              onClick={fetchLatestCheck}
-            >
-              שלוף רשומה אחרונה
+          <div className="card">
+            <h2>סטטוס תשתית ונתונים בזמן אמת</h2>
+            <p className="muted">{health?.database_message || "בודק חיבור..."}</p>
+            <button type="button" className="btn secondary" onClick={loadAll}>
+              רענן נתוני דשבורד
             </button>
           </div>
-          {feedback && <p className="muted">{feedback}</p>}
-        </form>
-      </section>
+        </section>
+      )}
 
-      <section className="card">
-        <h2>רשומות אחרונות מבסיס הנתונים (קריאה מ-Supabase)</h2>
-        {checksError ? (
-          <p className="muted">{checksError}</p>
-        ) : checks.length === 0 ? (
-          <p className="muted">אין רשומות עדיין. שלחו הודעת בדיקה ראשונה למעלה.</p>
-        ) : (
-          <ul className="list">
-            {checks.map((item) => (
-              <li key={item.id} className="list-item">
-                <div className="list-item-head">
-                  <strong>{item.author}</strong>
-                  <span>
-                    {item.created_at
-                      ? new Date(item.created_at).toLocaleString("he-IL")
-                      : ""}
-                  </span>
-                </div>
-                <div>{item.message}</div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {activeTab === "auth" && (
+        <section className="grid-2">
+          <div className="card">
+            <h2>הרשמה למערכת (Sign Up)</h2>
+            <form className="form" onSubmit={handleRegister}>
+              <div className="field">
+                <label>שם מלא</label>
+                <input value={regForm.full_name} onChange={(e) => setRegForm({ ...regForm, full_name: e.target.value })} placeholder="ישראל ישראלי" required />
+              </div>
+              <div className="field">
+                <label>אימייל</label>
+                <input type="email" value={regForm.email} onChange={(e) => setRegForm({ ...regForm, email: e.target.value })} placeholder="user@example.com" required />
+              </div>
+              <div className="field">
+                <label>סיסמה</label>
+                <input type="password" value={regForm.password} onChange={(e) => setRegForm({ ...regForm, password: e.target.value })} required />
+              </div>
+              <div className="field">
+                <label>תפקיד</label>
+                <select value={regForm.role} onChange={(e) => setRegForm({ ...regForm, role: e.target.value })}>
+                  <option value="tenant">דייר</option>
+                  <option value="committee">נציג ועד בית</option>
+                  <option value="ops">מנהל תפעול</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>דירה / בניין</label>
+                <input value={regForm.apartment_label} onChange={(e) => setRegForm({ ...regForm, apartment_label: e.target.value })} placeholder="מגדל הכרמל, דירה 5" />
+              </div>
+              <button className="btn" type="submit">הרשמה</button>
+            </form>
+          </div>
+
+          <div className="card">
+            <h2>התחברות למערכת (Login)</h2>
+            <form className="form" onSubmit={handleLogin}>
+              <div className="field">
+                <label>אימייל</label>
+                <input type="email" value={loginForm.email} onChange={(e) => setLoginForm({ ...loginForm, email: e.target.value })} required />
+              </div>
+              <div className="field">
+                <label>סיסמה</label>
+                <input type="password" value={loginForm.password} onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })} required />
+              </div>
+              <button className="btn" type="submit">התחבר</button>
+            </form>
+          </div>
+        </section>
+      )}
+
+      {activeTab === "buildings" && (
+        <section className="grid-2">
+          <div className="card">
+            <h2>הקמת בניין חדש ויצירת דירות אוטומטית</h2>
+            <form className="form" onSubmit={handleCreateBuilding}>
+              <div className="field">
+                <label>שם הבניין</label>
+                <input value={buildingForm.name} onChange={(e) => setBuildingForm({ ...buildingForm, name: e.target.value })} placeholder="מגדל הצפון" required />
+              </div>
+              <div className="field">
+                <label>כתובת</label>
+                <input value={buildingForm.address} onChange={(e) => setBuildingForm({ ...buildingForm, address: e.target.value })} placeholder="רחוב הרצל 10, חיפה" required />
+              </div>
+              <div className="field">
+                <label>מספר קומות</label>
+                <input type="number" min="1" max="60" value={buildingForm.floors} onChange={(e) => setBuildingForm({ ...buildingForm, floors: e.target.value })} required />
+              </div>
+              <div className="field">
+                <label>דירות בקומה</label>
+                <input type="number" min="1" max="20" value={buildingForm.units_per_floor} onChange={(e) => setBuildingForm({ ...buildingForm, units_per_floor: e.target.value })} required />
+              </div>
+              <button className="btn" type="submit">הקם בניין והפק דירות</button>
+            </form>
+          </div>
+
+          <div className="card">
+            <h2>מרשם בניינים ({buildings.length})</h2>
+            <ul className="list">
+              {buildings.map((b) => (
+                <li key={b.id} className="list-item">
+                  <div className="list-item-head">
+                    <strong>{b.name}</strong>
+                    <button type="button" className="btn small secondary" onClick={() => handleViewApartments(b)}>
+                      הצג דירות ({b.total_units})
+                    </button>
+                  </div>
+                  <div className="muted">{b.address} • {b.floors} קומות</div>
+                </li>
+              ))}
+            </ul>
+            {selectedApartments.length > 0 && (
+              <div style={{ marginTop: "1rem" }}>
+                <strong>דירות בבניין {selectedBuildingName}:</strong>
+                <p className="muted">
+                  {selectedApartments.map((a) => `דירה ${a.unit_number} (קומה ${a.floor})`).join(" | ")}
+                </p>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {activeTab === "requests" && (
+        <section className="grid-2">
+          <div className="card">
+            <h2>פתיחת קריאת שירות + סיווג AI</h2>
+            <form className="form" onSubmit={handleCreateRequest}>
+              <div className="field">
+                <label>כותרת התקלה</label>
+                <input value={reqForm.title} onChange={(e) => setReqForm({ ...reqForm, title: e.target.value })} placeholder="למשל: מעלית תקועה בקומה 3" required />
+              </div>
+              <div className="field">
+                <label>תיאור מפורט</label>
+                <textarea rows="3" value={reqForm.description} onChange={(e) => setReqForm({ ...reqForm, description: e.target.value })} placeholder="תארו את התקלה..." required />
+              </div>
+              <div className="field">
+                <label>מיקום</label>
+                <input value={reqForm.location} onChange={(e) => setReqForm({ ...reqForm, location: e.target.value })} />
+              </div>
+              <div className="actions">
+                <button className="btn" type="submit">שלח קריאת שירות</button>
+                <button className="btn secondary" type="button" onClick={handleAIClassify}>בדוק סיווג AI</button>
+              </div>
+            </form>
+            {aiPreview && (
+              <div className={`alert-banner ${aiPreview.safety_alert ? "status-err" : "status-ok"}`} style={{ marginTop: "1rem" }}>
+                סיווג AI: <strong>{aiPreview.category}</strong> | דחיפות: <strong>{aiPreview.priority}</strong> | {aiPreview.ai_note}
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <h2>מרכז שליטה — קריאות שירות ({requests.length})</h2>
+            <ul className="list">
+              {requests.map((r) => (
+                <li key={r.id} className="list-item">
+                  <div className="list-item-head">
+                    <strong>{r.title}</strong>
+                    <span className={`status-pill ${r.status === "סגורה" ? "status-ok" : r.safety_alert ? "status-err" : "status-warn"}`}>
+                      {r.status} • {r.category} ({r.priority})
+                    </span>
+                  </div>
+                  <div className="muted">{r.description} • מיקום: {r.location}</div>
+                  <div className="actions" style={{ marginTop: "0.5rem" }}>
+                    <button type="button" className="btn small secondary" onClick={() => handleUpdateRequestStatus(r.id, "בטיפול")}>העבר לטיפול</button>
+                    <button type="button" className="btn small" onClick={() => handleUpdateRequestStatus(r.id, "סגורה")}>סגור קריאה</button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
+
+      {activeTab === "vendors" && (
+        <section className="grid-2">
+          <div className="card">
+            <h2>הוספת ספק / בעל מקצוע</h2>
+            <form className="form" onSubmit={handleCreateVendor}>
+              <div className="field">
+                <label>שם הספק</label>
+                <input value={vendorForm.name} onChange={(e) => setVendorForm({ ...vendorForm, name: e.target.value })} placeholder="דני אינסטלציה בע''מ" required />
+              </div>
+              <div className="field">
+                <label>תחום התמחות</label>
+                <input value={vendorForm.specialty} onChange={(e) => setVendorForm({ ...vendorForm, specialty: e.target.value })} required />
+              </div>
+              <div className="field">
+                <label>טלפון</label>
+                <input value={vendorForm.phone} onChange={(e) => setVendorForm({ ...vendorForm, phone: e.target.value })} placeholder="050-1234567" required />
+              </div>
+              <button className="btn" type="submit">הוסף ספק</button>
+            </form>
+          </div>
+
+          <div className="card">
+            <h2>מאגר ספקים מורשים ({vendors.length})</h2>
+            <ul className="list">
+              {vendors.map((v) => (
+                <li key={v.id} className="list-item">
+                  <div className="list-item-head">
+                    <strong>{v.name}</strong>
+                    <span className="status-pill status-ok">{v.specialty}</span>
+                  </div>
+                  <div className="muted">טלפון: {v.phone}</div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
+
+      {activeTab === "community" && (
+        <section className="grid-2">
+          <div className="card">
+            <h2>לוח מודעות לבניין</h2>
+            <form className="form" onSubmit={handleCreateAnnouncement}>
+              <div className="field">
+                <label>כותרת הודעה</label>
+                <input value={annForm.title} onChange={(e) => setAnnForm({ ...annForm, title: e.target.value })} placeholder="תחזוקת מעליות שבועית" required />
+              </div>
+              <div className="field">
+                <label>תוכן ההודעה</label>
+                <textarea rows="2" value={annForm.body} onChange={(e) => setAnnForm({ ...annForm, body: e.target.value })} required />
+              </div>
+              <button className="btn" type="submit">פרסם מודעה</button>
+            </form>
+            <ul className="list">
+              {announcements.map((a) => (
+                <li key={a.id} className="list-item">
+                  <div className="list-item-head">
+                    <strong>{a.title}</strong>
+                    <span className="muted">{a.author}</span>
+                  </div>
+                  <div>{a.body}</div>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="card">
+            <h2>ניהול חיובי ועד ותשלומים</h2>
+            <form className="form" onSubmit={handleCreateCharge}>
+              <div className="field">
+                <label>דירה</label>
+                <input value={chargeForm.apartment_label} onChange={(e) => setChargeForm({ ...chargeForm, apartment_label: e.target.value })} required />
+              </div>
+              <div className="field">
+                <label>פירוט חיוב</label>
+                <input value={chargeForm.title} onChange={(e) => setChargeForm({ ...chargeForm, title: e.target.value })} required />
+              </div>
+              <div className="field">
+                <label>סכום (₪)</label>
+                <input type="number" min="1" value={chargeForm.amount} onChange={(e) => setChargeForm({ ...chargeForm, amount: e.target.value })} required />
+              </div>
+              <button className="btn" type="submit">הפק חיוב חדש</button>
+            </form>
+            <ul className="list">
+              {charges.map((c) => (
+                <li key={c.id} className="list-item">
+                  <div className="list-item-head">
+                    <strong>{c.apartment_label} — {c.title}</strong>
+                    <span className={`status-pill ${c.status === "שולם" ? "status-ok" : "status-warn"}`}>
+                      ₪{c.amount} • {c.status}
+                    </span>
+                  </div>
+                  {c.status !== "שולם" && (
+                    <button type="button" className="btn small" onClick={() => handlePayCharge(c.id)}>
+                      שלם עכשיו
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
     </main>
   );
 }
