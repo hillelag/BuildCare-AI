@@ -439,7 +439,7 @@ export default function App() {
             </form>
             {aiPreview && (
               <div className={`alert-banner ${aiPreview.safety_alert ? "status-err" : "status-ok"}`} style={{ marginTop: "1rem" }}>
-                סיווג AI: <strong>{aiPreview.category}</strong> | דחיפות: <strong>{aiPreview.priority}</strong> | {aiPreview.ai_note}
+                {aiPreview.source === "gemini" ? "סיווג AI (Gemini)" : "סיווג לפי מילות מפתח (Gemini לא זמין)"}: <strong>{aiPreview.category}</strong> | דחיפות: <strong>{aiPreview.priority}</strong> | {aiPreview.ai_note}
               </div>
             )}
           </div>

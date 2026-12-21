@@ -101,8 +101,8 @@ test.describe("BuildCare AI — Stage E System & Integration Tests (TC-01 to TC-
     await reqCard.locator("textarea").fill("המעלית נעצרה בקומה 3 עם דייר בפנים");
     await reqCard.getByRole("button", { name: "בדוק סיווג AI" }).click();
 
-    await expect(reqCard).toContainText("סיווג AI: מעליות");
-    await expect(reqCard).toContainText("גבוהה");
+    await expect(reqCard).toContainText("מעליות");
+    await expect(reqCard).toContainText(/גבוהה|קריטית/);
   });
 
   test("TC-09: פרסום הודעה בלוח המודעות וצפייה בחיובי ועד", async ({ page }) => {
