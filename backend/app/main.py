@@ -454,10 +454,13 @@ def create_announcement(payload: AnnouncementCreate):
 
 
 @app.get("/api/billing")
-def list_billing():
+def list_billing(apartment_label: Optional[str] = None):
     client = require_supabase()
     try:
-        res = client.table("billing_charges").select("*").order("created_at", desc=True).execute()
+        query = client.table("billing_charges").select("*")
+        if apartment_label is not None and apartment_label.strip():
+            query = query.eq("apartment_label", apartment_label.strip())
+        res = query.order("created_at", desc=True).execute()
         return {"items": res.data or []}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"שגיאה בשליפת חיובים: {str(exc)}")
