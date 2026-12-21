@@ -19,7 +19,7 @@ export default function App() {
 
   // Auth state (Sprint 1)
   const [currentUser, setCurrentUser] = useState(null);
-  const [regForm, setRegForm] = useState({ full_name: "", email: "", password: "", role: "tenant", apartment_label: "" });
+  const [regForm, setRegForm] = useState({ full_name: "", email: "", password: "", role: "tenant", apartment_label: "", staff_code: "" });
   const [loginForm, setLoginForm] = useState({ email: "", password: "" });
 
   // Buildings & Apartments state (Sprint 1)
@@ -94,7 +94,7 @@ export default function App() {
       const data = await apiFetch("/api/auth/register", { method: "POST", body: JSON.stringify(regForm) });
       setCurrentUser(data.user);
       notify("ok", `נרשמת והתחברת בהצלחה: ${data.user.full_name}`);
-      setRegForm({ full_name: "", email: "", password: "", role: "tenant", apartment_label: "" });
+      setRegForm({ full_name: "", email: "", password: "", role: "tenant", apartment_label: "", staff_code: "" });
     } catch (err) {
       notify("err", err.message);
     }
@@ -342,6 +342,12 @@ export default function App() {
                 <label>דירה / בניין</label>
                 <input value={regForm.apartment_label} onChange={(e) => setRegForm({ ...regForm, apartment_label: e.target.value })} placeholder="מגדל הכרמל, דירה 5" />
               </div>
+              {regForm.role !== "tenant" && (
+                <div className="field">
+                  <label>קוד צוות</label>
+                  <input type="password" aria-label="קוד צוות" value={regForm.staff_code} onChange={(e) => setRegForm({ ...regForm, staff_code: e.target.value })} required />
+                </div>
+              )}
               <button className="btn" type="submit">הרשמה</button>
             </form>
           </div>

@@ -108,6 +108,7 @@ class UserRegister(BaseModel):
     password: str = Field(..., min_length=4, max_length=100)
     role: str = Field(default="tenant")
     apartment_label: str = Field(default="")
+    staff_code: str = Field(default="", max_length=100)
 
 
 class UserLogin(BaseModel):
@@ -232,8 +233,19 @@ def get_latest_system_check():
 
 # ---------- Sprint 1: Auth & Buildings/Apartments ----------
 
+ALLOWED_ROLES = {"tenant", "committee", "ops"}
+
 @app.post("/api/auth/register", status_code=201)
 def register_user(payload: UserRegister):
+    role = payload.role.strip()
+    if role not in ALLOWED_ROLES:
+        raise HTTPException(status_code=400, detail="תפקיד לא מוכר")
+    if role != "tenant":
+        # Staff roles need a code from .env; when it is not configured, only tenants can sign up.
+        expected = (os.getenv("STAFF_SIGNUP_CODE") or "").strip()
+        given = payload.staff_code.strip()
+        if not expected or not secrets.compare_digest(given.encode("utf-8"), expected.encode("utf-8")):
+            raise HTTPException(status_code=403, detail="הרשמה לתפקיד ניהולי דורשת קוד צוות תקין")
     client = require_supabase()
     try:
         existing = client.table("app_users").select("id").eq("email", payload.email.strip().lower()).execute()
@@ -243,7 +255,7 @@ def register_user(payload: UserRegister):
             "full_name": payload.full_name.strip(),
             "email": payload.email.strip().lower(),
             "password_hash": hash_password(payload.password),
-            "role": payload.role.strip(),
+            "role": role,
             "apartment_label": payload.apartment_label.strip(),
         }).execute()
         user = (res.data or [{}])[0]
