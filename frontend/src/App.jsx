@@ -57,7 +57,25 @@ export default function App() {
     return data;
   }
 
-  async function loadAll() {
+  async function loadBilling(user = currentUser) {
+    try {
+      let path = "/api/billing";
+      if (user?.role === "tenant") {
+        const apt = (user.apartment_label || "").trim();
+        if (!apt) {
+          setCharges([]);
+          return;
+        }
+        path = `/api/billing?apartment_label=${encodeURIComponent(apt)}`;
+      }
+      const bil = await apiFetch(path);
+      setCharges(bil.items || []);
+    } catch {
+      // handled per-call
+    }
+  }
+
+  async function loadAll(user = currentUser) {
     try {
       const h = await apiFetch("/api/health");
       setHealth(h);
@@ -65,13 +83,18 @@ export default function App() {
       setHealth(null);
     }
     try {
+      let billingPath = "/api/billing";
+      if (user?.role === "tenant") {
+        const apt = (user.apartment_label || "").trim();
+        billingPath = apt ? `/api/billing?apartment_label=${encodeURIComponent(apt)}` : "";
+      }
       const [sum, bld, reqs, vnd, ann, bil] = await Promise.allSettled([
         apiFetch("/api/dashboard/summary"),
         apiFetch("/api/buildings"),
         apiFetch("/api/requests"),
         apiFetch("/api/vendors"),
         apiFetch("/api/announcements"),
-        apiFetch("/api/billing"),
+        billingPath ? apiFetch(billingPath) : Promise.resolve({ items: [] }),
       ]);
       if (sum.status === "fulfilled") setSummary(sum.value);
       if (bld.status === "fulfilled") setBuildings(bld.value.items || []);
@@ -87,6 +110,10 @@ export default function App() {
   useEffect(() => {
     loadAll();
   }, []);
+
+  useEffect(() => {
+    loadBilling(currentUser);
+  }, [currentUser]);
 
   async function handleRegister(e) {
     e.preventDefault();
@@ -229,6 +256,20 @@ export default function App() {
     }
   }
 
+  const isTenant = currentUser?.role === "tenant";
+  const tenantApartment = (currentUser?.apartment_label || "").trim();
+  const visibleCharges = isTenant
+    ? tenantApartment
+      ? charges.filter((c) => (c.apartment_label || "").trim() === tenantApartment)
+      : []
+    : charges;
+  const unpaidBalance = Number(
+    visibleCharges
+      .filter((c) => c.status !== "שולם")
+      .reduce((sum, c) => sum + Number(c.amount || 0), 0)
+      .toFixed(2)
+  );
+
   return (
     <main className="container">
       <header className="topbar">
@@ -306,7 +347,7 @@ export default function App() {
           <div className="card">
             <h2>סטטוס תשתית ונתונים בזמן אמת</h2>
             <p className="muted">{health?.database_message || "בודק חיבור..."}</p>
-            <button type="button" className="btn secondary" onClick={loadAll}>
+            <button type="button" className="btn secondary" onClick={() => loadAll()}>
               רענן נתוני דשבורד
             </button>
           </div>
@@ -540,39 +581,66 @@ export default function App() {
           </div>
 
           <div className="card">
-            <h2>ניהול חיובי ועד ותשלומים</h2>
-            <form className="form" onSubmit={handleCreateCharge}>
-              <div className="field">
-                <label>דירה</label>
-                <input value={chargeForm.apartment_label} onChange={(e) => setChargeForm({ ...chargeForm, apartment_label: e.target.value })} required />
-              </div>
-              <div className="field">
-                <label>פירוט חיוב</label>
-                <input value={chargeForm.title} onChange={(e) => setChargeForm({ ...chargeForm, title: e.target.value })} required />
-              </div>
-              <div className="field">
-                <label>סכום (₪)</label>
-                <input type="number" min="1" value={chargeForm.amount} onChange={(e) => setChargeForm({ ...chargeForm, amount: e.target.value })} required />
-              </div>
-              <button className="btn" type="submit">הפק חיוב חדש</button>
-            </form>
-            <ul className="list">
-              {charges.map((c) => (
-                <li key={c.id} className="list-item">
-                  <div className="list-item-head">
-                    <strong>{c.apartment_label} — {c.title}</strong>
-                    <span className={`status-pill ${c.status === "שולם" ? "status-ok" : "status-warn"}`}>
-                      ₪{c.amount} • {c.status}
-                    </span>
-                  </div>
-                  {c.status !== "שולם" && (
-                    <button type="button" className="btn small" onClick={() => handlePayCharge(c.id)}>
-                      שלם עכשיו
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <h2>{isTenant ? "החיובים שלי ותשלומים" : "ניהול חיובי ועד ותשלומים"}</h2>
+            {isTenant && (
+              <p className="muted" style={{ marginTop: 0 }}>
+                {tenantApartment ? `מציג חיובים עבור: ${tenantApartment}` : "לא הוגדרה דירה לחשבון זה — לא מוצגים חיובים."}
+              </p>
+            )}
+            <div
+              className={unpaidBalance > 0 ? "status-warn" : "status-ok"}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                padding: "0.75rem 1rem",
+                borderRadius: "10px",
+                marginBottom: "1rem",
+                fontWeight: 600,
+                fontSize: "0.92rem",
+              }}
+            >
+              <span>יתרת חוב:</span>
+              <strong>₪{unpaidBalance}</strong>
+            </div>
+            {!isTenant && (
+              <form className="form" onSubmit={handleCreateCharge}>
+                <div className="field">
+                  <label>דירה</label>
+                  <input value={chargeForm.apartment_label} onChange={(e) => setChargeForm({ ...chargeForm, apartment_label: e.target.value })} required />
+                </div>
+                <div className="field">
+                  <label>פירוט חיוב</label>
+                  <input value={chargeForm.title} onChange={(e) => setChargeForm({ ...chargeForm, title: e.target.value })} required />
+                </div>
+                <div className="field">
+                  <label>סכום (₪)</label>
+                  <input type="number" min="1" value={chargeForm.amount} onChange={(e) => setChargeForm({ ...chargeForm, amount: e.target.value })} required />
+                </div>
+                <button className="btn" type="submit">הפק חיוב חדש</button>
+              </form>
+            )}
+            {visibleCharges.length === 0 ? (
+              <p className="muted">אין חיובים להצגה.</p>
+            ) : (
+              <ul className="list">
+                {visibleCharges.map((c) => (
+                  <li key={c.id} className="list-item">
+                    <div className="list-item-head">
+                      <strong>{c.apartment_label} — {c.title}</strong>
+                      <span className={`status-pill ${c.status === "שולם" ? "status-ok" : "status-warn"}`}>
+                        ₪{c.amount} • {c.status}
+                      </span>
+                    </div>
+                    {c.status !== "שולם" && (
+                      <button type="button" className="btn small" onClick={() => handlePayCharge(c.id)}>
+                        שלם עכשיו
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </section>
       )}
