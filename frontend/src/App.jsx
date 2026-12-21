@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
+const TOKEN_KEY = "buildcare_token";
+
 const TABS = [
   { id: "dashboard", label: "דשבורד KPIs" },
   { id: "auth", label: "הזדהות ומשתמשים" },
@@ -11,6 +13,20 @@ const TABS = [
   { id: "community", label: "לוח מודעות וכספים" },
 ];
 
+// Screens per role (AB#1581). Guests (not logged in) keep the full demo view.
+const ROLE_TABS = {
+  tenant: ["auth", "requests", "community"],
+  committee: ["dashboard", "auth", "buildings", "requests", "vendors", "community"],
+  ops: ["dashboard", "auth", "buildings", "requests", "vendors", "community"],
+};
+
+const ROLE_LABELS = { tenant: "דייר", committee: "נציג ועד בית", ops: "מנהל תפעול" };
+
+function allowedTabsFor(user) {
+  if (!user) return TABS.map((t) => t.id);
+  return ROLE_TABS[user.role] || ["auth"];
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState("dashboard");
   const [health, setHealth] = useState(null);
@@ -19,7 +35,7 @@ export default function App() {
 
   // Auth state (Sprint 1)
   const [currentUser, setCurrentUser] = useState(null);
-  const [regForm, setRegForm] = useState({ full_name: "", email: "", password: "", role: "tenant", apartment_label: "" });
+  const [regForm, setRegForm] = useState({ full_name: "", email: "", password: "", role: "tenant", apartment_label: "", staff_code: "" });
   const [loginForm, setLoginForm] = useState({ email: "", password: "" });
 
   // Buildings & Apartments state (Sprint 1)
@@ -32,6 +48,9 @@ export default function App() {
   const [requests, setRequests] = useState([]);
   const [reqForm, setReqForm] = useState({ building_id: "", apartment_label: "", title: "", description: "", location: "לובי" });
   const [aiPreview, setAiPreview] = useState(null);
+  const [statusFilter, setStatusFilter] = useState("הכל");
+  const [priorityFilter, setPriorityFilter] = useState("הכל");
+  const [vendorSelection, setVendorSelection] = useState({});
 
   // Vendors state (Sprint 2)
   const [vendors, setVendors] = useState([]);
@@ -47,14 +66,46 @@ export default function App() {
     setFeedback({ type, text });
   }
 
-  async function apiFetch(path, options = {}) {
-    const res = await fetch(`${API_URL}${path}`, {
-      headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-      ...options,
-    });
+  async function apiFetch(path, options = {}, authToken = localStorage.getItem(TOKEN_KEY)) {
+    const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
+    const res = await fetch(`${API_URL}${path}`, { ...options, headers });
     const data = await res.json();
+    if (res.status === 401 && authToken) {
+      // Token expired or invalid: drop the session so the user can log in again
+      clearSession();
+    }
     if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
     return data;
+  }
+
+  function saveSession(user, newToken) {
+    localStorage.setItem(TOKEN_KEY, newToken);
+    setCurrentUser(user);
+    const allowed = allowedTabsFor(user);
+    setActiveTab(allowed.includes("dashboard") ? "dashboard" : allowed[0]);
+  }
+
+  function clearSession() {
+    localStorage.removeItem(TOKEN_KEY);
+    setCurrentUser(null);
+  }
+
+  function handleLogout() {
+    clearSession();
+    setActiveTab("auth");
+    notify("ok", "התנתקת מהמערכת");
+  }
+
+  async function restoreSession() {
+    const saved = localStorage.getItem(TOKEN_KEY);
+    if (!saved) return;
+    try {
+      const data = await apiFetch("/api/auth/me", {}, saved);
+      saveSession(data.user, saved);
+    } catch {
+      clearSession();
+    }
   }
 
   async function loadAll() {
@@ -85,16 +136,23 @@ export default function App() {
   }
 
   useEffect(() => {
-    loadAll();
+    restoreSession().finally(loadAll);
   }, []);
+
+  const visibleTabs = TABS.filter((t) => allowedTabsFor(currentUser).includes(t.id));
+  const canManageRequests = !currentUser || currentUser.role !== "tenant";
+
+  useEffect(() => {
+    if (!allowedTabsFor(currentUser).includes(activeTab)) setActiveTab(visibleTabs[0]?.id || "auth");
+  }, [currentUser, activeTab]);
 
   async function handleRegister(e) {
     e.preventDefault();
     try {
-      const data = await apiFetch("/api/auth/register", { method: "POST", body: JSON.stringify(regForm) });
-      setCurrentUser(data.user);
+      const data = await apiFetch("/api/auth/register", { method: "POST", body: JSON.stringify(regForm) }, "");
+      saveSession(data.user, data.token);
       notify("ok", `נרשמת והתחברת בהצלחה: ${data.user.full_name}`);
-      setRegForm({ full_name: "", email: "", password: "", role: "tenant", apartment_label: "" });
+      setRegForm({ full_name: "", email: "", password: "", role: "tenant", apartment_label: "", staff_code: "" });
     } catch (err) {
       notify("err", err.message);
     }
@@ -103,9 +161,9 @@ export default function App() {
   async function handleLogin(e) {
     e.preventDefault();
     try {
-      const data = await apiFetch("/api/auth/login", { method: "POST", body: JSON.stringify(loginForm) });
-      setCurrentUser(data.user);
-      notify("ok", `ברוך הבא, ${data.user.full_name} (${data.user.role})`);
+      const data = await apiFetch("/api/auth/login", { method: "POST", body: JSON.stringify(loginForm) }, "");
+      saveSession(data.user, data.token);
+      notify("ok", `ברוך הבא, ${data.user.full_name} (${ROLE_LABELS[data.user.role] || data.user.role})`);
       setLoginForm({ email: "", password: "" });
     } catch (err) {
       notify("err", err.message);
@@ -183,6 +241,21 @@ export default function App() {
     }
   }
 
+  async function handleAssignVendor(id, vendorName) {
+    const cleanName = (vendorName || "").trim();
+    if (!cleanName) {
+      notify("err", "יש לבחור ספק לפני השיוך");
+      return;
+    }
+    try {
+      await apiFetch(`/api/requests/${id}`, { method: "PATCH", body: JSON.stringify({ assigned_vendor: cleanName }) });
+      notify("ok", `הספק "${cleanName}" שויך לקריאה #${id}`);
+      await loadAll();
+    } catch (err) {
+      notify("err", err.message);
+    }
+  }
+
   async function handleCreateVendor(e) {
     e.preventDefault();
     try {
@@ -231,6 +304,12 @@ export default function App() {
     }
   }
 
+  const filteredRequests = requests.filter((r) => {
+    const matchStatus = statusFilter === "הכל" || r.status === statusFilter;
+    const matchPriority = priorityFilter === "הכל" || r.priority === priorityFilter;
+    return matchStatus && matchPriority;
+  });
+
   return (
     <main className="container">
       <header className="topbar">
@@ -246,15 +325,20 @@ export default function App() {
             {health?.supabase_connected ? "Supabase: מחובר למסד הנתונים" : "Supabase: ממתין לטבלאות"}
           </span>
           {currentUser && (
-            <span className="status-pill status-ok">
-              מחובר: {currentUser.full_name} ({currentUser.role})
-            </span>
+            <>
+              <span className="status-pill status-ok">
+                מחובר: {currentUser.full_name} ({ROLE_LABELS[currentUser.role] || currentUser.role})
+              </span>
+              <button type="button" className="btn small secondary" onClick={handleLogout}>
+                התנתק
+              </button>
+            </>
           )}
         </div>
       </header>
 
       <nav className="tabs" aria-label="תפריט ראשי">
-        {TABS.map((t) => (
+        {visibleTabs.map((t) => (
           <button
             key={t.id}
             type="button"
@@ -344,6 +428,12 @@ export default function App() {
                 <label>דירה / בניין</label>
                 <input value={regForm.apartment_label} onChange={(e) => setRegForm({ ...regForm, apartment_label: e.target.value })} placeholder="מגדל הכרמל, דירה 5" />
               </div>
+              {regForm.role !== "tenant" && (
+                <div className="field">
+                  <label>קוד צוות</label>
+                  <input type="password" aria-label="קוד צוות" value={regForm.staff_code} onChange={(e) => setRegForm({ ...regForm, staff_code: e.target.value })} required />
+                </div>
+              )}
               <button className="btn" type="submit">הרשמה</button>
             </form>
           </div>
@@ -460,24 +550,95 @@ export default function App() {
           </div>
 
           <div className="card">
-            <h2>מרכז שליטה — קריאות שירות ({requests.length})</h2>
-            <ul className="list">
-              {requests.map((r) => (
-                <li key={r.id} className="list-item">
-                  <div className="list-item-head">
-                    <strong>{r.title}</strong>
-                    <span className={`status-pill ${r.status === "סגורה" ? "status-ok" : r.safety_alert ? "status-err" : "status-warn"}`}>
-                      {r.status} • {r.category} ({r.priority})
-                    </span>
-                  </div>
-                  <div className="muted">{r.description} • מיקום: {r.location} • {r.apartment_label} • דווח על ידי: {r.reporter_name}</div>
-                  <div className="actions" style={{ marginTop: "0.5rem" }}>
-                    <button type="button" className="btn small secondary" onClick={() => handleUpdateRequestStatus(r.id, "בטיפול")}>העבר לטיפול</button>
-                    <button type="button" className="btn small" onClick={() => handleUpdateRequestStatus(r.id, "סגורה")}>סגור קריאה</button>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <h2>מרכז שליטה — קריאות שירות ({filteredRequests.length}/{requests.length})</h2>
+            <div className="actions" style={{ marginBottom: "0.75rem", alignItems: "flex-end" }}>
+              <div className="field" style={{ flex: "1 1 140px" }}>
+                <label htmlFor="filter-status">סינון לפי סטטוס</label>
+                <select id="filter-status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                  <option value="הכל">הכל</option>
+                  <option value="פתוחה">פתוחה</option>
+                  <option value="בטיפול">בטיפול</option>
+                  <option value="סגורה">סגורה</option>
+                </select>
+              </div>
+              <div className="field" style={{ flex: "1 1 140px" }}>
+                <label htmlFor="filter-priority">סינון לפי דחיפות</label>
+                <select id="filter-priority" value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)}>
+                  <option value="הכל">הכל</option>
+                  <option value="קריטית">קריטית</option>
+                  <option value="גבוהה">גבוהה</option>
+                  <option value="בינונית">בינונית</option>
+                  <option value="נמוכה">נמוכה</option>
+                </select>
+              </div>
+              {(statusFilter !== "הכל" || priorityFilter !== "הכל") && (
+                <button
+                  type="button"
+                  className="btn small secondary"
+                  onClick={() => {
+                    setStatusFilter("הכל");
+                    setPriorityFilter("הכל");
+                  }}
+                >
+                  אפס סינון
+                </button>
+              )}
+            </div>
+            {filteredRequests.length === 0 ? (
+              <p className="muted">אין קריאות שירות התואמות לסינון שנבחר.</p>
+            ) : (
+              <ul className="list">
+                {filteredRequests.map((r) => {
+                  const selectedVendor = vendorSelection[r.id] ?? r.assigned_vendor ?? "";
+                  return (
+                    <li key={r.id} className="list-item">
+                      <div className="list-item-head">
+                        <strong>{r.title}</strong>
+                        <span className={`status-pill ${r.status === "סגורה" ? "status-ok" : r.safety_alert ? "status-err" : "status-warn"}`}>
+                          {r.status} • {r.category} ({r.priority})
+                        </span>
+                      </div>
+                      <div className="muted">{r.description} • מיקום: {r.location} • {r.apartment_label} • דווח על ידי: {r.reporter_name}</div>
+                      {r.assigned_vendor && (
+                        <div className="muted" style={{ marginTop: "0.25rem" }}>
+                          ספק משויך: <strong>{r.assigned_vendor}</strong>
+                        </div>
+                      )}
+                      {canManageRequests && (
+                        <div className="actions" style={{ marginTop: "0.5rem", alignItems: "center" }}>
+                          <button type="button" className="btn small secondary" onClick={() => handleUpdateRequestStatus(r.id, "בטיפול")}>העבר לטיפול</button>
+                          <button type="button" className="btn small" onClick={() => handleUpdateRequestStatus(r.id, "סגורה")}>סגור קריאה</button>
+                          <select
+                            aria-label={`בחירת ספק לקריאה ${r.id}`}
+                            value={selectedVendor}
+                            onChange={(e) => setVendorSelection((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                            style={{ padding: "0.35rem 0.5rem", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "0.82rem", fontFamily: "inherit" }}
+                          >
+                            <option value="">{vendors.length > 0 ? "בחר ספק לשיוך..." : "אין ספקים רשומים"}</option>
+                            {r.assigned_vendor && !vendors.some((v) => v.name === r.assigned_vendor) && (
+                              <option value={r.assigned_vendor}>{r.assigned_vendor}</option>
+                            )}
+                            {vendors.map((v) => (
+                              <option key={v.id} value={v.name}>
+                                {v.name} ({v.specialty})
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="btn small secondary"
+                            disabled={!selectedVendor}
+                            onClick={() => handleAssignVendor(r.id, selectedVendor)}
+                          >
+                            שייך ספק
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
         </section>
       )}
