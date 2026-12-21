@@ -50,6 +50,8 @@ export default function App() {
   const [aiPreview, setAiPreview] = useState(null);
   const [statusFilter, setStatusFilter] = useState("הכל");
   const [priorityFilter, setPriorityFilter] = useState("הכל");
+  const [requestScope, setRequestScope] = useState("all");
+  const [buildingFilter, setBuildingFilter] = useState("");
   const [vendorSelection, setVendorSelection] = useState({});
 
   // Vendors state (Sprint 2)
@@ -79,36 +81,62 @@ export default function App() {
     return data;
   }
 
+  function buildRequestsPath(scope = requestScope, bId = buildingFilter) {
+    const params = new URLSearchParams();
+    if (scope && scope !== "all") params.set("scope", scope);
+    if (scope === "building" && bId) params.set("building_id", bId);
+    const qs = params.toString();
+    return qs ? `/api/requests?${qs}` : "/api/requests";
+  }
+
+  async function loadRequests(scope = requestScope, bId = buildingFilter) {
+    try {
+      const data = await apiFetch(buildRequestsPath(scope, bId));
+      setRequests(data.items || []);
+    } catch (err) {
+      setRequests([]);
+      notify("err", err.message);
+    }
+  }
+
   function saveSession(user, newToken) {
     localStorage.setItem(TOKEN_KEY, newToken);
     setCurrentUser(user);
+    const nextScope = user.role === "tenant" ? "mine" : "all";
+    setRequestScope(nextScope);
+    setBuildingFilter("");
     const allowed = allowedTabsFor(user);
     setActiveTab(allowed.includes("dashboard") ? "dashboard" : allowed[0]);
+    return nextScope;
   }
 
   function clearSession() {
     localStorage.removeItem(TOKEN_KEY);
     setCurrentUser(null);
+    setRequestScope("all");
+    setBuildingFilter("");
   }
 
   function handleLogout() {
     clearSession();
     setActiveTab("auth");
     notify("ok", "התנתקת מהמערכת");
+    loadRequests("all", "");
   }
 
   async function restoreSession() {
     const saved = localStorage.getItem(TOKEN_KEY);
-    if (!saved) return;
+    if (!saved) return "all";
     try {
       const data = await apiFetch("/api/auth/me", {}, saved);
-      saveSession(data.user, saved);
+      return saveSession(data.user, saved);
     } catch {
       clearSession();
+      return "all";
     }
   }
 
-  async function loadAll() {
+  async function loadAll(scopeOverride = requestScope, buildingOverride = buildingFilter) {
     try {
       const h = await apiFetch("/api/health");
       setHealth(h);
@@ -119,7 +147,7 @@ export default function App() {
       const [sum, bld, reqs, vnd, ann, bil] = await Promise.allSettled([
         apiFetch("/api/dashboard/summary"),
         apiFetch("/api/buildings"),
-        apiFetch("/api/requests"),
+        apiFetch(buildRequestsPath(scopeOverride, buildingOverride)),
         apiFetch("/api/vendors"),
         apiFetch("/api/announcements"),
         apiFetch("/api/billing"),
@@ -136,7 +164,7 @@ export default function App() {
   }
 
   useEffect(() => {
-    restoreSession().finally(loadAll);
+    restoreSession().then((initialScope) => loadAll(initialScope, ""));
   }, []);
 
   const visibleTabs = TABS.filter((t) => allowedTabsFor(currentUser).includes(t.id));
@@ -150,9 +178,10 @@ export default function App() {
     e.preventDefault();
     try {
       const data = await apiFetch("/api/auth/register", { method: "POST", body: JSON.stringify(regForm) }, "");
-      saveSession(data.user, data.token);
+      const nextScope = saveSession(data.user, data.token);
       notify("ok", `נרשמת והתחברת בהצלחה: ${data.user.full_name}`);
       setRegForm({ full_name: "", email: "", password: "", role: "tenant", apartment_label: "", staff_code: "" });
+      await loadAll(nextScope, "");
     } catch (err) {
       notify("err", err.message);
     }
@@ -162,9 +191,10 @@ export default function App() {
     e.preventDefault();
     try {
       const data = await apiFetch("/api/auth/login", { method: "POST", body: JSON.stringify(loginForm) }, "");
-      saveSession(data.user, data.token);
+      const nextScope = saveSession(data.user, data.token);
       notify("ok", `ברוך הבא, ${data.user.full_name} (${ROLE_LABELS[data.user.role] || data.user.role})`);
       setLoginForm({ email: "", password: "" });
+      await loadAll(nextScope, "");
     } catch (err) {
       notify("err", err.message);
     }
@@ -551,6 +581,63 @@ export default function App() {
 
           <div className="card">
             <h2>מרכז שליטה — קריאות שירות ({filteredRequests.length}/{requests.length})</h2>
+            <div className="actions" style={{ marginBottom: "0.75rem", alignItems: "center" }}>
+              {(!currentUser || currentUser.role !== "tenant") && (
+                <button
+                  type="button"
+                  className={`btn small ${requestScope === "all" ? "" : "secondary"}`}
+                  onClick={() => {
+                    setRequestScope("all");
+                    setBuildingFilter("");
+                    loadRequests("all", "");
+                  }}
+                >
+                  כל הקריאות
+                </button>
+              )}
+              {currentUser && (
+                <button
+                  type="button"
+                  className={`btn small ${requestScope === "mine" ? "" : "secondary"}`}
+                  onClick={() => {
+                    setRequestScope("mine");
+                    setBuildingFilter("");
+                    loadRequests("mine", "");
+                  }}
+                >
+                  הקריאות שלי
+                </button>
+              )}
+              <button
+                type="button"
+                className={`btn small ${requestScope === "building" ? "" : "secondary"}`}
+                onClick={() => {
+                  const fallbackBId = buildingFilter || (!currentUser && buildings[0] ? String(buildings[0].id) : "");
+                  setRequestScope("building");
+                  setBuildingFilter(fallbackBId);
+                  loadRequests("building", fallbackBId);
+                }}
+              >
+                הבניין שלי
+              </button>
+              {requestScope === "building" && (
+                <select
+                  aria-label="בחירת בניין לסינון"
+                  value={buildingFilter}
+                  onChange={(e) => {
+                    setBuildingFilter(e.target.value);
+                    loadRequests("building", e.target.value);
+                  }}
+                  style={{ padding: "0.35rem 0.5rem", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "0.82rem", fontFamily: "inherit" }}
+                >
+                  {currentUser && <option value="">הבניין שלי (לפי פרופיל)</option>}
+                  {!currentUser && buildings.length === 0 && <option value="">אין בניינים</option>}
+                  {buildings.map((b) => (
+                    <option key={b.id} value={String(b.id)}>{b.name}</option>
+                  ))}
+                </select>
+              )}
+            </div>
             <div className="actions" style={{ marginBottom: "0.75rem", alignItems: "flex-end" }}>
               <div className="field" style={{ flex: "1 1 140px" }}>
                 <label htmlFor="filter-status">סינון לפי סטטוס</label>
