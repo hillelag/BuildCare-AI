@@ -48,6 +48,9 @@ export default function App() {
   const [requests, setRequests] = useState([]);
   const [reqForm, setReqForm] = useState({ building_id: "", apartment_label: "דירה 4", title: "", description: "", location: "לובי", reporter_name: "דייר" });
   const [aiPreview, setAiPreview] = useState(null);
+  const [statusFilter, setStatusFilter] = useState("הכל");
+  const [priorityFilter, setPriorityFilter] = useState("הכל");
+  const [vendorSelection, setVendorSelection] = useState({});
 
   // Vendors state (Sprint 2)
   const [vendors, setVendors] = useState([]);
@@ -236,6 +239,21 @@ export default function App() {
     }
   }
 
+  async function handleAssignVendor(id, vendorName) {
+    const cleanName = (vendorName || "").trim();
+    if (!cleanName) {
+      notify("err", "יש לבחור ספק לפני השיוך");
+      return;
+    }
+    try {
+      await apiFetch(`/api/requests/${id}`, { method: "PATCH", body: JSON.stringify({ assigned_vendor: cleanName }) });
+      notify("ok", `הספק "${cleanName}" שויך לקריאה #${id}`);
+      await loadAll();
+    } catch (err) {
+      notify("err", err.message);
+    }
+  }
+
   async function handleCreateVendor(e) {
     e.preventDefault();
     try {
@@ -283,6 +301,12 @@ export default function App() {
       notify("err", err.message);
     }
   }
+
+  const filteredRequests = requests.filter((r) => {
+    const matchStatus = statusFilter === "הכל" || r.status === statusFilter;
+    const matchPriority = priorityFilter === "הכל" || r.priority === priorityFilter;
+    return matchStatus && matchPriority;
+  });
 
   return (
     <main className="container">
@@ -511,26 +535,95 @@ export default function App() {
           </div>
 
           <div className="card">
-            <h2>מרכז שליטה — קריאות שירות ({requests.length})</h2>
-            <ul className="list">
-              {requests.map((r) => (
-                <li key={r.id} className="list-item">
-                  <div className="list-item-head">
-                    <strong>{r.title}</strong>
-                    <span className={`status-pill ${r.status === "סגורה" ? "status-ok" : r.safety_alert ? "status-err" : "status-warn"}`}>
-                      {r.status} • {r.category} ({r.priority})
-                    </span>
-                  </div>
-                  <div className="muted">{r.description} • מיקום: {r.location}</div>
-                  {canManageRequests && (
-                    <div className="actions" style={{ marginTop: "0.5rem" }}>
-                      <button type="button" className="btn small secondary" onClick={() => handleUpdateRequestStatus(r.id, "בטיפול")}>העבר לטיפול</button>
-                      <button type="button" className="btn small" onClick={() => handleUpdateRequestStatus(r.id, "סגורה")}>סגור קריאה</button>
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <h2>מרכז שליטה — קריאות שירות ({filteredRequests.length}/{requests.length})</h2>
+            <div className="actions" style={{ marginBottom: "0.75rem", alignItems: "flex-end" }}>
+              <div className="field" style={{ flex: "1 1 140px" }}>
+                <label htmlFor="filter-status">סינון לפי סטטוס</label>
+                <select id="filter-status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                  <option value="הכל">הכל</option>
+                  <option value="פתוחה">פתוחה</option>
+                  <option value="בטיפול">בטיפול</option>
+                  <option value="סגורה">סגורה</option>
+                </select>
+              </div>
+              <div className="field" style={{ flex: "1 1 140px" }}>
+                <label htmlFor="filter-priority">סינון לפי דחיפות</label>
+                <select id="filter-priority" value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)}>
+                  <option value="הכל">הכל</option>
+                  <option value="קריטית">קריטית</option>
+                  <option value="גבוהה">גבוהה</option>
+                  <option value="בינונית">בינונית</option>
+                  <option value="נמוכה">נמוכה</option>
+                </select>
+              </div>
+              {(statusFilter !== "הכל" || priorityFilter !== "הכל") && (
+                <button
+                  type="button"
+                  className="btn small secondary"
+                  onClick={() => {
+                    setStatusFilter("הכל");
+                    setPriorityFilter("הכל");
+                  }}
+                >
+                  אפס סינון
+                </button>
+              )}
+            </div>
+            {filteredRequests.length === 0 ? (
+              <p className="muted">אין קריאות שירות התואמות לסינון שנבחר.</p>
+            ) : (
+              <ul className="list">
+                {filteredRequests.map((r) => {
+                  const selectedVendor = vendorSelection[r.id] ?? r.assigned_vendor ?? "";
+                  return (
+                    <li key={r.id} className="list-item">
+                      <div className="list-item-head">
+                        <strong>{r.title}</strong>
+                        <span className={`status-pill ${r.status === "סגורה" ? "status-ok" : r.safety_alert ? "status-err" : "status-warn"}`}>
+                          {r.status} • {r.category} ({r.priority})
+                        </span>
+                      </div>
+                      <div className="muted">{r.description} • מיקום: {r.location}</div>
+                      {r.assigned_vendor && (
+                        <div className="muted" style={{ marginTop: "0.25rem" }}>
+                          ספק משויך: <strong>{r.assigned_vendor}</strong>
+                        </div>
+                      )}
+                      {canManageRequests && (
+                        <div className="actions" style={{ marginTop: "0.5rem", alignItems: "center" }}>
+                          <button type="button" className="btn small secondary" onClick={() => handleUpdateRequestStatus(r.id, "בטיפול")}>העבר לטיפול</button>
+                          <button type="button" className="btn small" onClick={() => handleUpdateRequestStatus(r.id, "סגורה")}>סגור קריאה</button>
+                          <select
+                            aria-label={`בחירת ספק לקריאה ${r.id}`}
+                            value={selectedVendor}
+                            onChange={(e) => setVendorSelection((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                            style={{ padding: "0.35rem 0.5rem", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "0.82rem", fontFamily: "inherit" }}
+                          >
+                            <option value="">{vendors.length > 0 ? "בחר ספק לשיוך..." : "אין ספקים רשומים"}</option>
+                            {r.assigned_vendor && !vendors.some((v) => v.name === r.assigned_vendor) && (
+                              <option value={r.assigned_vendor}>{r.assigned_vendor}</option>
+                            )}
+                            {vendors.map((v) => (
+                              <option key={v.id} value={v.name}>
+                                {v.name} ({v.specialty})
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="btn small secondary"
+                            disabled={!selectedVendor}
+                            onClick={() => handleAssignVendor(r.id, selectedVendor)}
+                          >
+                            שייך ספק
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
         </section>
       )}
