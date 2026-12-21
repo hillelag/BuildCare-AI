@@ -21,12 +21,18 @@ test.describe("BuildCare AI — Stage E System & Integration Tests (TC-01 to TC-
     await signupCard.getByRole("button", { name: "הרשמה" }).click();
 
     await expect(page.locator(".alert-banner")).toContainText("נרשמת והתחברת בהצלחה");
+
+    // A management role without a valid staff code must be rejected
+    const denied = await page.request.post("http://localhost:8000/api/auth/register", {
+      data: { full_name: "ללא הרשאה", email: `ops_${uniqueId}@buildcare.ai`, password: "Pass1234!", role: "ops" },
+    });
+    expect(denied.status()).toBe(403);
   });
 
   test("TC-03: התחברות משתמש רשום למערכת (Login)", async ({ page }) => {
     const email = `login_${uniqueId}@buildcare.ai`;
     await page.request.post("http://localhost:8000/api/auth/register", {
-      data: { full_name: "מתן בדיקה", email, password: "Pass1234!", role: "committee", apartment_label: "דירה 2" },
+      data: { full_name: "מתן בדיקה", email, password: "Pass1234!", role: "tenant", apartment_label: "דירה 2" },
     });
 
     await page.goto("/");
