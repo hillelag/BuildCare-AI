@@ -43,6 +43,7 @@ export default function App() {
   const [buildingForm, setBuildingForm] = useState({ name: "", address: "", floors: 4, units_per_floor: 2 });
   const [selectedApartments, setSelectedApartments] = useState([]);
   const [selectedBuildingName, setSelectedBuildingName] = useState("");
+  const [buildingError, setBuildingError] = useState("");
 
   // Service Requests & AI state (Sprints 2 & 3)
   const [requests, setRequests] = useState([]);
@@ -50,11 +51,15 @@ export default function App() {
   const [aiPreview, setAiPreview] = useState(null);
   const [statusFilter, setStatusFilter] = useState("הכל");
   const [priorityFilter, setPriorityFilter] = useState("הכל");
+  const [requestScope, setRequestScope] = useState("all");
+  const [buildingFilter, setBuildingFilter] = useState("");
   const [vendorSelection, setVendorSelection] = useState({});
 
   // Vendors state (Sprint 2)
   const [vendors, setVendors] = useState([]);
-  const [vendorForm, setVendorForm] = useState({ name: "", specialty: "אינסטלציה", phone: "" });
+  const [vendorForm, setVendorForm] = useState({ name: "", specialty: "אינסטלציה", phone: "", rating: 5 });
+  const [vendorSpecialtyQuery, setVendorSpecialtyQuery] = useState("");
+  const [vendorSearchResults, setVendorSearchResults] = useState(null);
 
   // Announcements & Billing state (Sprint 3)
   const [announcements, setAnnouncements] = useState([]);
@@ -79,54 +84,71 @@ export default function App() {
     return data;
   }
 
+  function buildRequestsPath(scope = requestScope, bId = buildingFilter) {
+    const params = new URLSearchParams();
+    if (scope && scope !== "all") params.set("scope", scope);
+    if (scope === "building" && bId) params.set("building_id", bId);
+    const qs = params.toString();
+    return qs ? `/api/requests?${qs}` : "/api/requests";
+  }
+
+  async function loadRequests(scope = requestScope, bId = buildingFilter) {
+    try {
+      const data = await apiFetch(buildRequestsPath(scope, bId));
+      setRequests(data.items || []);
+    } catch (err) {
+      setRequests([]);
+      notify("err", err.message);
+    }
+  }
+
   function saveSession(user, newToken) {
     localStorage.setItem(TOKEN_KEY, newToken);
     setCurrentUser(user);
+    const nextScope = user.role === "tenant" ? "mine" : "all";
+    setRequestScope(nextScope);
+    setBuildingFilter("");
     const allowed = allowedTabsFor(user);
     setActiveTab(allowed.includes("dashboard") ? "dashboard" : allowed[0]);
+    return nextScope;
   }
 
   function clearSession() {
     localStorage.removeItem(TOKEN_KEY);
     setCurrentUser(null);
+    setRequestScope("all");
+    setBuildingFilter("");
   }
 
   function handleLogout() {
     clearSession();
     setActiveTab("auth");
     notify("ok", "התנתקת מהמערכת");
+    loadRequests("all", "");
   }
 
   async function restoreSession() {
     const saved = localStorage.getItem(TOKEN_KEY);
-    if (!saved) return;
+    if (!saved) return "all";
     try {
       const data = await apiFetch("/api/auth/me", {}, saved);
-      saveSession(data.user, saved);
+      return saveSession(data.user, saved);
     } catch {
       clearSession();
+      return "all";
     }
   }
 
-  async function loadBilling(user = currentUser) {
+  async function loadBilling() {
     try {
-      let path = "/api/billing";
-      if (user?.role === "tenant") {
-        const apt = (user.apartment_label || "").trim();
-        if (!apt) {
-          setCharges([]);
-          return;
-        }
-        path = `/api/billing?apartment_label=${encodeURIComponent(apt)}`;
-      }
-      const bil = await apiFetch(path);
+      const bil = await apiFetch("/api/billing");
       setCharges(bil.items || []);
     } catch {
       // handled per-call
     }
   }
 
-  async function loadAll(user = currentUser) {
+  async function loadAll(scopeOverride = requestScope, buildingOverride = buildingFilter) {
     try {
       const h = await apiFetch("/api/health");
       setHealth(h);
@@ -142,7 +164,7 @@ export default function App() {
       const [sum, bld, reqs, vnd, ann, bil] = await Promise.allSettled([
         apiFetch("/api/dashboard/summary"),
         apiFetch("/api/buildings"),
-        apiFetch("/api/requests"),
+        apiFetch(buildRequestsPath(scopeOverride, buildingOverride)),
         apiFetch("/api/vendors"),
         apiFetch("/api/announcements"),
         billingPath ? apiFetch(billingPath) : Promise.resolve({ items: [] }),
@@ -159,7 +181,7 @@ export default function App() {
   }
 
   useEffect(() => {
-    restoreSession().finally(loadAll);
+    restoreSession().then((initialScope) => loadAll(initialScope, ""));
   }, []);
 
   useEffect(() => {
@@ -176,9 +198,10 @@ export default function App() {
     e.preventDefault();
     try {
       const data = await apiFetch("/api/auth/register", { method: "POST", body: JSON.stringify(regForm) }, "");
-      saveSession(data.user, data.token);
+      const nextScope = saveSession(data.user, data.token);
       notify("ok", `נרשמת והתחברת בהצלחה: ${data.user.full_name}`);
       setRegForm({ full_name: "", email: "", password: "", role: "tenant", apartment_label: "", staff_code: "" });
+      await loadAll(nextScope, "");
     } catch (err) {
       notify("err", err.message);
     }
@@ -188,9 +211,10 @@ export default function App() {
     e.preventDefault();
     try {
       const data = await apiFetch("/api/auth/login", { method: "POST", body: JSON.stringify(loginForm) }, "");
-      saveSession(data.user, data.token);
+      const nextScope = saveSession(data.user, data.token);
       notify("ok", `ברוך הבא, ${data.user.full_name} (${ROLE_LABELS[data.user.role] || data.user.role})`);
       setLoginForm({ email: "", password: "" });
+      await loadAll(nextScope, "");
     } catch (err) {
       notify("err", err.message);
     }
@@ -198,6 +222,7 @@ export default function App() {
 
   async function handleCreateBuilding(e) {
     e.preventDefault();
+    setBuildingError("");
     try {
       await apiFetch("/api/buildings", {
         method: "POST",
@@ -211,7 +236,10 @@ export default function App() {
       setBuildingForm({ name: "", address: "", floors: 4, units_per_floor: 2 });
       await loadAll();
     } catch (err) {
-      notify("err", err.message);
+      const message = err.message || "שגיאה ביצירת הבניין והדירות";
+      setBuildingError(message);
+      notify("err", message);
+      await loadAll();
     }
   }
 
@@ -285,13 +313,41 @@ export default function App() {
   async function handleCreateVendor(e) {
     e.preventDefault();
     try {
-      await apiFetch("/api/vendors", { method: "POST", body: JSON.stringify(vendorForm) });
+      await apiFetch("/api/vendors", {
+        method: "POST",
+        body: JSON.stringify({
+          ...vendorForm,
+          rating: Number(vendorForm.rating) || 5,
+        }),
+      });
       notify("ok", "הספק נוסף בהצלחה!");
-      setVendorForm({ name: "", specialty: "אינסטלציה", phone: "" });
+      setVendorForm({ name: "", specialty: "אינסטלציה", phone: "", rating: 5 });
+      setVendorSpecialtyQuery("");
+      setVendorSearchResults(null);
       await loadAll();
     } catch (err) {
       notify("err", err.message);
     }
+  }
+
+  async function handleSearchVendors(e) {
+    e.preventDefault();
+    const cleanQuery = vendorSpecialtyQuery.trim();
+    if (!cleanQuery) {
+      setVendorSearchResults(null);
+      return;
+    }
+    try {
+      const data = await apiFetch(`/api/vendors?specialty=${encodeURIComponent(cleanQuery)}`);
+      setVendorSearchResults(data.items || []);
+    } catch (err) {
+      notify("err", err.message);
+    }
+  }
+
+  function handleClearVendorSearch() {
+    setVendorSpecialtyQuery("");
+    setVendorSearchResults(null);
   }
 
   async function handleCreateAnnouncement(e) {
@@ -348,6 +404,14 @@ export default function App() {
     const matchPriority = priorityFilter === "הכל" || r.priority === priorityFilter;
     return matchStatus && matchPriority;
   });
+
+  const normalizedVendorQuery = vendorSpecialtyQuery.trim().toLowerCase();
+  const displayedVendors =
+    vendorSearchResults !== null
+      ? vendorSearchResults
+      : normalizedVendorQuery
+        ? vendors.filter((v) => (v.specialty || "").toLowerCase().includes(normalizedVendorQuery))
+        : vendors;
 
   return (
     <main className="container">
@@ -426,6 +490,54 @@ export default function App() {
               <div className="kpi-label">סה"כ גבייה שבוצעה</div>
               <div className="kpi-value">₪{summary?.total_paid ?? 0}</div>
             </div>
+          </div>
+
+          <div className="card">
+            <h2>פירוט קריאות לכל בניין</h2>
+            {(summary?.buildings_overview || []).length === 0 ? (
+              <p className="muted">אין עדיין בניינים או קריאות להצגה.</p>
+            ) : (
+              <div style={{ overflowX: "auto" }}>
+                <table
+                  aria-label="פירוט קריאות לכל בניין"
+                  style={{ width: "100%", borderCollapse: "collapse", textAlign: "right", fontSize: "0.92rem" }}
+                >
+                  <thead>
+                    <tr style={{ borderBottom: "2px solid var(--border)", color: "var(--muted)" }}>
+                      <th style={{ padding: "0.6rem 0.75rem" }}>בניין</th>
+                      <th style={{ padding: "0.6rem 0.75rem" }}>דירות</th>
+                      <th style={{ padding: "0.6rem 0.75rem" }}>סה"כ קריאות</th>
+                      <th style={{ padding: "0.6rem 0.75rem" }}>פתוחות</th>
+                      <th style={{ padding: "0.6rem 0.75rem" }}>בטיפול</th>
+                      <th style={{ padding: "0.6rem 0.75rem" }}>סגורות</th>
+                      <th style={{ padding: "0.6rem 0.75rem" }}>קריטיות / בטיחות</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {summary.buildings_overview.map((b) => (
+                      <tr key={b.id ?? "unassigned"} style={{ borderBottom: "1px solid var(--border)" }}>
+                        <td style={{ padding: "0.65rem 0.75rem" }}>
+                          <strong>{b.name}</strong>
+                          {b.address && b.address !== "—" && (
+                            <div className="muted" style={{ fontSize: "0.82rem" }}>{b.address}</div>
+                          )}
+                        </td>
+                        <td style={{ padding: "0.65rem 0.75rem" }}>{b.total_units}</td>
+                        <td style={{ padding: "0.65rem 0.75rem" }}><strong>{b.total_requests}</strong></td>
+                        <td style={{ padding: "0.65rem 0.75rem" }}>{b.open_requests}</td>
+                        <td style={{ padding: "0.65rem 0.75rem" }}>{b.in_progress_requests}</td>
+                        <td style={{ padding: "0.65rem 0.75rem" }}>{b.closed_requests}</td>
+                        <td style={{ padding: "0.65rem 0.75rem" }}>
+                          <span className={`status-pill ${b.critical_requests > 0 ? "status-err" : "status-ok"}`}>
+                            {b.critical_requests}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
           <div className="card">
@@ -517,6 +629,11 @@ export default function App() {
               </div>
               <button className="btn" type="submit">הקם בניין והפק דירות</button>
             </form>
+            {buildingError && (
+              <p role="alert" style={{ color: "var(--error-text)", fontWeight: 600, marginTop: "0.75rem", marginBottom: 0 }}>
+                {buildingError}
+              </p>
+            )}
           </div>
 
           <div className="card">
@@ -590,6 +707,63 @@ export default function App() {
 
           <div className="card">
             <h2>מרכז שליטה — קריאות שירות ({filteredRequests.length}/{requests.length})</h2>
+            <div className="actions" style={{ marginBottom: "0.75rem", alignItems: "center" }}>
+              {(!currentUser || currentUser.role !== "tenant") && (
+                <button
+                  type="button"
+                  className={`btn small ${requestScope === "all" ? "" : "secondary"}`}
+                  onClick={() => {
+                    setRequestScope("all");
+                    setBuildingFilter("");
+                    loadRequests("all", "");
+                  }}
+                >
+                  כל הקריאות
+                </button>
+              )}
+              {currentUser && (
+                <button
+                  type="button"
+                  className={`btn small ${requestScope === "mine" ? "" : "secondary"}`}
+                  onClick={() => {
+                    setRequestScope("mine");
+                    setBuildingFilter("");
+                    loadRequests("mine", "");
+                  }}
+                >
+                  הקריאות שלי
+                </button>
+              )}
+              <button
+                type="button"
+                className={`btn small ${requestScope === "building" ? "" : "secondary"}`}
+                onClick={() => {
+                  const fallbackBId = buildingFilter || (!currentUser && buildings[0] ? String(buildings[0].id) : "");
+                  setRequestScope("building");
+                  setBuildingFilter(fallbackBId);
+                  loadRequests("building", fallbackBId);
+                }}
+              >
+                הבניין שלי
+              </button>
+              {requestScope === "building" && (
+                <select
+                  aria-label="בחירת בניין לסינון"
+                  value={buildingFilter}
+                  onChange={(e) => {
+                    setBuildingFilter(e.target.value);
+                    loadRequests("building", e.target.value);
+                  }}
+                  style={{ padding: "0.35rem 0.5rem", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "0.82rem", fontFamily: "inherit" }}
+                >
+                  {currentUser && <option value="">הבניין שלי (לפי פרופיל)</option>}
+                  {!currentUser && buildings.length === 0 && <option value="">אין בניינים</option>}
+                  {buildings.map((b) => (
+                    <option key={b.id} value={String(b.id)}>{b.name}</option>
+                  ))}
+                </select>
+              )}
+            </div>
             <div className="actions" style={{ marginBottom: "0.75rem", alignItems: "flex-end" }}>
               <div className="field" style={{ flex: "1 1 140px" }}>
                 <label htmlFor="filter-status">סינון לפי סטטוס</label>
@@ -699,23 +873,68 @@ export default function App() {
                 <label>טלפון</label>
                 <input value={vendorForm.phone} onChange={(e) => setVendorForm({ ...vendorForm, phone: e.target.value })} placeholder="050-1234567" required />
               </div>
+              <div className="field">
+                <label htmlFor="vendor-rating">דירוג (1–5)</label>
+                <input
+                  id="vendor-rating"
+                  type="number"
+                  min="1"
+                  max="5"
+                  step="0.1"
+                  value={vendorForm.rating}
+                  onChange={(e) => setVendorForm({ ...vendorForm, rating: e.target.value })}
+                  required
+                />
+              </div>
               <button className="btn" type="submit">הוסף ספק</button>
             </form>
           </div>
 
           <div className="card">
-            <h2>מאגר ספקים מורשים ({vendors.length})</h2>
-            <ul className="list">
-              {vendors.map((v) => (
-                <li key={v.id} className="list-item">
-                  <div className="list-item-head">
-                    <strong>{v.name}</strong>
-                    <span className="status-pill status-ok">{v.specialty}</span>
-                  </div>
-                  <div className="muted">טלפון: {v.phone}</div>
-                </li>
-              ))}
-            </ul>
+            <h2>מאגר ספקים מורשים ({displayedVendors.length}/{vendors.length})</h2>
+            <form className="actions" onSubmit={handleSearchVendors} style={{ marginBottom: "0.75rem", alignItems: "flex-end" }}>
+              <div className="field" style={{ flex: "1 1 180px" }}>
+                <label htmlFor="vendor-specialty-search">חיפוש לפי התמחות</label>
+                <input
+                  id="vendor-specialty-search"
+                  value={vendorSpecialtyQuery}
+                  onChange={(e) => {
+                    setVendorSpecialtyQuery(e.target.value);
+                    if (vendorSearchResults !== null) setVendorSearchResults(null);
+                  }}
+                  placeholder="למשל: אינסטלציה, חשמל, מעליות..."
+                />
+              </div>
+              <button type="submit" className="btn small">חפש</button>
+              {(vendorSpecialtyQuery || vendorSearchResults !== null) && (
+                <button type="button" className="btn small secondary" onClick={handleClearVendorSearch}>
+                  נקה
+                </button>
+              )}
+            </form>
+            {displayedVendors.length === 0 ? (
+              <p className="muted">לא נמצאו ספקים התואמים לתחום ההתמחות המבוקש.</p>
+            ) : (
+              <ul className="list">
+                {displayedVendors.map((v) => {
+                  const ratingValue = Number(v.rating ?? 5).toFixed(1);
+                  return (
+                    <li key={v.id} className="list-item">
+                      <div className="list-item-head">
+                        <strong>{v.name}</strong>
+                        <div className="actions" style={{ gap: "0.4rem" }}>
+                          <span className="status-pill status-ok">{v.specialty}</span>
+                          <span className="status-pill status-warn" title="דירוג ספק">
+                            ★ {ratingValue}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="muted">טלפון: {v.phone} • דירוג: {ratingValue} / 5</div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
         </section>
       )}
