@@ -607,33 +607,40 @@ export default function App() {
 
       {activeTab === "buildings" && (
         <section className="grid-2">
-          <div className="card">
-            <h2>הקמת בניין חדש ויצירת דירות אוטומטית</h2>
-            <form className="form" onSubmit={handleCreateBuilding}>
-              <div className="field">
-                <label>שם הבניין</label>
-                <input value={buildingForm.name} onChange={(e) => setBuildingForm({ ...buildingForm, name: e.target.value })} placeholder="מגדל הצפון" required />
-              </div>
-              <div className="field">
-                <label>כתובת</label>
-                <input value={buildingForm.address} onChange={(e) => setBuildingForm({ ...buildingForm, address: e.target.value })} placeholder="רחוב הרצל 10, חיפה" required />
-              </div>
-              <div className="field">
-                <label>מספר קומות</label>
-                <input type="number" min="1" max="60" value={buildingForm.floors} onChange={(e) => setBuildingForm({ ...buildingForm, floors: e.target.value })} required />
-              </div>
-              <div className="field">
-                <label>דירות בקומה</label>
-                <input type="number" min="1" max="20" value={buildingForm.units_per_floor} onChange={(e) => setBuildingForm({ ...buildingForm, units_per_floor: e.target.value })} required />
-              </div>
-              <button className="btn" type="submit">הקם בניין והפק דירות</button>
-            </form>
-            {buildingError && (
-              <p role="alert" style={{ color: "var(--error-text)", fontWeight: 600, marginTop: "0.75rem", marginBottom: 0 }}>
-                {buildingError}
-              </p>
-            )}
-          </div>
+          {currentUser?.role === "ops" ? (
+            <div className="card">
+              <h2>הקמת בניין חדש ויצירת דירות אוטומטית</h2>
+              <form className="form" onSubmit={handleCreateBuilding}>
+                <div className="field">
+                  <label>שם הבניין</label>
+                  <input value={buildingForm.name} onChange={(e) => setBuildingForm({ ...buildingForm, name: e.target.value })} placeholder="מגדל הצפון" required />
+                </div>
+                <div className="field">
+                  <label>כתובת</label>
+                  <input value={buildingForm.address} onChange={(e) => setBuildingForm({ ...buildingForm, address: e.target.value })} placeholder="רחוב הרצל 10, חיפה" required />
+                </div>
+                <div className="field">
+                  <label>מספר קומות</label>
+                  <input type="number" min="1" max="60" value={buildingForm.floors} onChange={(e) => setBuildingForm({ ...buildingForm, floors: e.target.value })} required />
+                </div>
+                <div className="field">
+                  <label>דירות בקומה</label>
+                  <input type="number" min="1" max="20" value={buildingForm.units_per_floor} onChange={(e) => setBuildingForm({ ...buildingForm, units_per_floor: e.target.value })} required />
+                </div>
+                <button className="btn" type="submit">הקם בניין והפק דירות</button>
+              </form>
+              {buildingError && (
+                <p role="alert" style={{ color: "var(--error-text)", fontWeight: 600, marginTop: "0.75rem", marginBottom: 0 }}>
+                  {buildingError}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="card">
+              <h2>הקמת בניין חדש</h2>
+              <p className="muted">הקמת בניין חדש מותרת למנהל תפעול בלבד. יש להתחבר עם חשבון מנהל תפעול כדי לפתוח בניין.</p>
+            </div>
+          )}
 
           <div className="card">
             <h2>מרשם בניינים ({buildings.length})</h2>

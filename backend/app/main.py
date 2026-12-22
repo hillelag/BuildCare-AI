@@ -470,7 +470,7 @@ def list_buildings():
 
 
 @app.post("/api/buildings", status_code=201)
-def create_building(payload: BuildingCreate):
+def create_building(payload: BuildingCreate, _user: dict = Depends(require_role("ops"))):
     client = require_supabase()
     total_units = payload.floors * payload.units_per_floor
     try:

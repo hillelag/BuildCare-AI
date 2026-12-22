@@ -1,6 +1,28 @@
 import { test, expect } from "@playwright/test";
 
 const uniqueId = Date.now();
+const STAFF_SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE || "";
+
+async function registerOpsUser(request, suffix) {
+  if (!STAFF_SIGNUP_CODE) {
+    throw new Error("STAFF_SIGNUP_CODE environment variable is required for E2E tests (must match .env)");
+  }
+  const email = `ops_${suffix}_${uniqueId}@buildcare.ai`;
+  const password = "Pass1234!";
+  const res = await request.post("http://localhost:8000/api/auth/register", {
+    data: {
+      full_name: "מנהל תפעול בדיקה",
+      email,
+      password,
+      role: "ops",
+      apartment_label: "",
+      staff_code: STAFF_SIGNUP_CODE,
+    },
+  });
+  expect(res.status()).toBe(201);
+  const body = await res.json();
+  return { email, password, token: body.token };
+}
 
 test.describe("BuildCare AI — Stage E System & Integration Tests (TC-01 to TC-10)", () => {
   test("TC-01: טעינת דף הבית ובדיקת חיבור Backend", async ({ page }) => {
@@ -46,7 +68,22 @@ test.describe("BuildCare AI — Stage E System & Integration Tests (TC-01 to TC-
   });
 
   test("TC-04: הקמת בניין חדש ויצירת דירות אוטומטית", async ({ page }) => {
+    // Non-ops (unauthenticated) request to create a building must be rejected (AB#1597)
+    const unauthRes = await page.request.post("http://localhost:8000/api/buildings", {
+      data: { name: "ללא הרשאה", address: "רחוב 1", floors: 1, units_per_floor: 1 },
+    });
+    expect(unauthRes.status()).toBe(401);
+
+    const opsUser = await registerOpsUser(page.request, "tc04");
+
     await page.goto("/");
+    await page.getByRole("button", { name: "הזדהות ומשתמשים" }).click();
+    const loginCard = page.locator(".card", { hasText: "התחברות למערכת" });
+    await loginCard.locator("input").nth(0).fill(opsUser.email);
+    await loginCard.locator("input").nth(1).fill(opsUser.password);
+    await loginCard.getByRole("button", { name: "התחבר" }).click();
+    await expect(page.locator(".alert-banner")).toContainText("ברוך הבא");
+
     await page.getByRole("button", { name: "בניינים ודירות" }).click();
 
     const formCard = page.locator(".card", { hasText: "הקמת בניין חדש" });
@@ -61,10 +98,13 @@ test.describe("BuildCare AI — Stage E System & Integration Tests (TC-01 to TC-
   });
 
   test("TC-05: פתיחת קריאת שירות חדשה (צד דייר)", async ({ page }) => {
+    const opsUser = await registerOpsUser(page.request, "tc05");
     const buildingName = `בניין קריאה ${uniqueId}`;
-    await page.request.post("http://localhost:8000/api/buildings", {
+    const createRes = await page.request.post("http://localhost:8000/api/buildings", {
+      headers: { Authorization: `Bearer ${opsUser.token}` },
       data: { name: buildingName, address: "רחוב הבדיקה 1", floors: 1, units_per_floor: 2 },
     });
+    expect(createRes.status()).toBe(201);
     await page.goto("/");
     await page.getByRole("button", { name: "קריאות שירות ו-AI" }).click();
 

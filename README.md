@@ -38,6 +38,7 @@ BuildCare-AI/
 ```env
 SUPABASE_URL=https://your-project-id.supabase.co
 SUPABASE_KEY=your-supabase-publishable-or-anon-key
+STAFF_SIGNUP_CODE=choose-a-code
 BACKEND_PORT=8000
 FRONTEND_PORT=5173
 VITE_API_URL=http://localhost:8000
@@ -56,12 +57,23 @@ docker compose up --build
 
 ## הרצת בדיקות מערכת ואינטגרציה (Playwright — שלב ה')
 
-לאחר שהמערכת רצה ב-Docker (`http://localhost:5173` ו-`http://localhost:8000`):
+לאחר שהמערכת רצה ב-Docker (`http://localhost:5173` ו-`http://localhost:8000`), יש להריץ את הבדיקות עם משתנה הסביבה `STAFF_SIGNUP_CODE` (תואם לערך שהוגדר בקובץ `.env`), כיוון שהקמת בניין (`TC-04`, `TC-05`) דורשת התחברות כמנהל תפעול (`ops`):
+
+**macOS / Linux / Git Bash:**
 ```bash
 cd tests
 npm install
 npx playwright install chromium
-npm test
+STAFF_SIGNUP_CODE=<your-staff-code> npx playwright test
+```
+
+**Windows (PowerShell):**
+```powershell
+cd tests
+npm install
+npx playwright install chromium
+$env:STAFF_SIGNUP_CODE="<your-staff-code>"
+npx playwright test
 ```
 הבדיקות (`tests/e2e.spec.js`) מריצות 10 תרחישים מלאים (`TC-01` עד `TC-10`) מול המערכת החיה ו-Supabase.
 
