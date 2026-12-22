@@ -156,18 +156,13 @@ export default function App() {
       setHealth(null);
     }
     try {
-      let billingPath = "/api/billing";
-      if (user?.role === "tenant") {
-        const apt = (user.apartment_label || "").trim();
-        billingPath = apt ? `/api/billing?apartment_label=${encodeURIComponent(apt)}` : "";
-      }
       const [sum, bld, reqs, vnd, ann, bil] = await Promise.allSettled([
         apiFetch("/api/dashboard/summary"),
         apiFetch("/api/buildings"),
         apiFetch(buildRequestsPath(scopeOverride, buildingOverride)),
         apiFetch("/api/vendors"),
         apiFetch("/api/announcements"),
-        billingPath ? apiFetch(billingPath) : Promise.resolve({ items: [] }),
+        apiFetch("/api/billing"),
       ]);
       if (sum.status === "fulfilled") setSummary(sum.value);
       if (bld.status === "fulfilled") setBuildings(bld.value.items || []);
@@ -185,7 +180,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    loadBilling(currentUser);
+    loadBilling();
   }, [currentUser]);
   const visibleTabs = TABS.filter((t) => allowedTabsFor(currentUser).includes(t.id));
   const canManageRequests = !currentUser || currentUser.role !== "tenant";
