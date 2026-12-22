@@ -139,6 +139,15 @@ export default function App() {
     }
   }
 
+  async function loadBilling() {
+    try {
+      const bil = await apiFetch("/api/billing");
+      setCharges(bil.items || []);
+    } catch {
+      // handled per-call
+    }
+  }
+
   async function loadAll(scopeOverride = requestScope, buildingOverride = buildingFilter) {
     try {
       const h = await apiFetch("/api/health");
@@ -170,6 +179,9 @@ export default function App() {
     restoreSession().then((initialScope) => loadAll(initialScope, ""));
   }, []);
 
+  useEffect(() => {
+    loadBilling();
+  }, [currentUser]);
   const visibleTabs = TABS.filter((t) => allowedTabsFor(currentUser).includes(t.id));
   const canManageRequests = !currentUser || currentUser.role !== "tenant";
 
@@ -369,6 +381,19 @@ export default function App() {
     }
   }
 
+  const isTenant = currentUser?.role === "tenant";
+  const tenantApartment = (currentUser?.apartment_label || "").trim();
+  const visibleCharges = isTenant
+    ? tenantApartment
+      ? charges.filter((c) => (c.apartment_label || "").trim() === tenantApartment)
+      : []
+    : charges;
+  const unpaidBalance = Number(
+    visibleCharges
+      .filter((c) => c.status !== "שולם")
+      .reduce((sum, c) => sum + Number(c.amount || 0), 0)
+      .toFixed(2)
+  );
   const filteredRequests = requests.filter((r) => {
     const matchStatus = statusFilter === "הכל" || r.status === statusFilter;
     const matchPriority = priorityFilter === "הכל" || r.priority === priorityFilter;
@@ -513,7 +538,7 @@ export default function App() {
           <div className="card">
             <h2>סטטוס תשתית ונתונים בזמן אמת</h2>
             <p className="muted">{health?.database_message || "בודק חיבור..."}</p>
-            <button type="button" className="btn secondary" onClick={loadAll}>
+            <button type="button" className="btn secondary" onClick={() => loadAll()}>
               רענן נתוני דשבורד
             </button>
           </div>
@@ -938,39 +963,66 @@ export default function App() {
           </div>
 
           <div className="card">
-            <h2>ניהול חיובי ועד ותשלומים</h2>
-            <form className="form" onSubmit={handleCreateCharge}>
-              <div className="field">
-                <label>דירה</label>
-                <input value={chargeForm.apartment_label} onChange={(e) => setChargeForm({ ...chargeForm, apartment_label: e.target.value })} required />
-              </div>
-              <div className="field">
-                <label>פירוט חיוב</label>
-                <input value={chargeForm.title} onChange={(e) => setChargeForm({ ...chargeForm, title: e.target.value })} required />
-              </div>
-              <div className="field">
-                <label>סכום (₪)</label>
-                <input type="number" min="1" value={chargeForm.amount} onChange={(e) => setChargeForm({ ...chargeForm, amount: e.target.value })} required />
-              </div>
-              <button className="btn" type="submit">הפק חיוב חדש</button>
-            </form>
-            <ul className="list">
-              {charges.map((c) => (
-                <li key={c.id} className="list-item">
-                  <div className="list-item-head">
-                    <strong>{c.apartment_label} — {c.title}</strong>
-                    <span className={`status-pill ${c.status === "שולם" ? "status-ok" : "status-warn"}`}>
-                      ₪{c.amount} • {c.status}
-                    </span>
-                  </div>
-                  {c.status !== "שולם" && (
-                    <button type="button" className="btn small" onClick={() => handlePayCharge(c.id)}>
-                      שלם עכשיו
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <h2>{isTenant ? "החיובים שלי ותשלומים" : "ניהול חיובי ועד ותשלומים"}</h2>
+            {isTenant && (
+              <p className="muted" style={{ marginTop: 0 }}>
+                {tenantApartment ? `מציג חיובים עבור: ${tenantApartment}` : "לא הוגדרה דירה לחשבון זה — לא מוצגים חיובים."}
+              </p>
+            )}
+            <div
+              className={unpaidBalance > 0 ? "status-warn" : "status-ok"}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                padding: "0.75rem 1rem",
+                borderRadius: "10px",
+                marginBottom: "1rem",
+                fontWeight: 600,
+                fontSize: "0.92rem",
+              }}
+            >
+              <span>יתרת חוב:</span>
+              <strong>₪{unpaidBalance}</strong>
+            </div>
+            {!isTenant && (
+              <form className="form" onSubmit={handleCreateCharge}>
+                <div className="field">
+                  <label>דירה</label>
+                  <input value={chargeForm.apartment_label} onChange={(e) => setChargeForm({ ...chargeForm, apartment_label: e.target.value })} required />
+                </div>
+                <div className="field">
+                  <label>פירוט חיוב</label>
+                  <input value={chargeForm.title} onChange={(e) => setChargeForm({ ...chargeForm, title: e.target.value })} required />
+                </div>
+                <div className="field">
+                  <label>סכום (₪)</label>
+                  <input type="number" min="1" value={chargeForm.amount} onChange={(e) => setChargeForm({ ...chargeForm, amount: e.target.value })} required />
+                </div>
+                <button className="btn" type="submit">הפק חיוב חדש</button>
+              </form>
+            )}
+            {visibleCharges.length === 0 ? (
+              <p className="muted">אין חיובים להצגה.</p>
+            ) : (
+              <ul className="list">
+                {visibleCharges.map((c) => (
+                  <li key={c.id} className="list-item">
+                    <div className="list-item-head">
+                      <strong>{c.apartment_label} — {c.title}</strong>
+                      <span className={`status-pill ${c.status === "שולם" ? "status-ok" : "status-warn"}`}>
+                        ₪{c.amount} • {c.status}
+                      </span>
+                    </div>
+                    {c.status !== "שולם" && (
+                      <button type="button" className="btn small" onClick={() => handlePayCharge(c.id)}>
+                        שלם עכשיו
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </section>
       )}
