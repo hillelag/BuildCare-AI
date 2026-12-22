@@ -63,7 +63,7 @@ export default function App() {
 
   // Announcements & Billing state (Sprint 3)
   const [announcements, setAnnouncements] = useState([]);
-  const [annForm, setAnnForm] = useState({ title: "", body: "", author: "ועד הבית", is_urgent: false });
+  const [annForm, setAnnForm] = useState({ building_id: "", title: "", body: "", author: "ועד הבית", is_urgent: false });
   const [charges, setCharges] = useState([]);
   const [chargeForm, setChargeForm] = useState({ apartment_label: "דירה 1", title: "דמי ועד חודשיים", amount: 350 });
 
@@ -348,9 +348,13 @@ export default function App() {
   async function handleCreateAnnouncement(e) {
     e.preventDefault();
     try {
-      await apiFetch("/api/announcements", { method: "POST", body: JSON.stringify(annForm) });
+      const payload = {
+        ...annForm,
+        building_id: annForm.building_id ? Number(annForm.building_id) : null,
+      };
+      await apiFetch("/api/announcements", { method: "POST", body: JSON.stringify(payload) });
       notify("ok", "ההודעה פורסמה בלוח המודעות!");
-      setAnnForm({ title: "", body: "", author: "ועד הבית", is_urgent: false });
+      setAnnForm({ building_id: "", title: "", body: "", author: "ועד הבית", is_urgent: false });
       await loadAll();
     } catch (err) {
       notify("err", err.message);
@@ -947,18 +951,45 @@ export default function App() {
                 <label>תוכן ההודעה</label>
                 <textarea rows="2" value={annForm.body} onChange={(e) => setAnnForm({ ...annForm, body: e.target.value })} required />
               </div>
+              <div className="field">
+                <label htmlFor="ann-building">בניין</label>
+                <select id="ann-building" value={annForm.building_id} onChange={(e) => setAnnForm({ ...annForm, building_id: e.target.value })}>
+                  <option value="">כל הבניינים</option>
+                  {buildings.map((b) => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))}
+                </select>
+              </div>
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={annForm.is_urgent}
+                  onChange={(e) => setAnnForm({ ...annForm, is_urgent: e.target.checked })}
+                />
+                <span>הודעה דחופה</span>
+              </label>
               <button className="btn" type="submit">פרסם מודעה</button>
             </form>
             <ul className="list">
-              {announcements.map((a) => (
-                <li key={a.id} className="list-item">
-                  <div className="list-item-head">
-                    <strong>{a.title}</strong>
-                    <span className="muted">{a.author}</span>
-                  </div>
-                  <div>{a.body}</div>
-                </li>
-              ))}
+              {[...announcements]
+                .sort((a, b) => Number(Boolean(b.is_urgent)) - Number(Boolean(a.is_urgent)))
+                .map((a) => {
+                  const bName = a.building_id ? buildings.find((b) => b.id === a.building_id)?.name : null;
+                  return (
+                    <li key={a.id} className="list-item">
+                      <div className="list-item-head">
+                        <div className="actions" style={{ gap: "0.4rem", alignItems: "center" }}>
+                          <strong>{a.title}</strong>
+                          {a.is_urgent && <span className="status-pill status-err">דחוף</span>}
+                        </div>
+                        <span className="muted">
+                          {a.author}{bName ? ` • ${bName}` : ""}
+                        </span>
+                      </div>
+                      <div>{a.body}</div>
+                    </li>
+                  );
+                })}
             </ul>
           </div>
 
