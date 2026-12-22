@@ -57,7 +57,9 @@ export default function App() {
 
   // Vendors state (Sprint 2)
   const [vendors, setVendors] = useState([]);
-  const [vendorForm, setVendorForm] = useState({ name: "", specialty: "אינסטלציה", phone: "" });
+  const [vendorForm, setVendorForm] = useState({ name: "", specialty: "אינסטלציה", phone: "", rating: 5 });
+  const [vendorSpecialtyQuery, setVendorSpecialtyQuery] = useState("");
+  const [vendorSearchResults, setVendorSearchResults] = useState(null);
 
   // Announcements & Billing state (Sprint 3)
   const [announcements, setAnnouncements] = useState([]);
@@ -294,13 +296,41 @@ export default function App() {
   async function handleCreateVendor(e) {
     e.preventDefault();
     try {
-      await apiFetch("/api/vendors", { method: "POST", body: JSON.stringify(vendorForm) });
+      await apiFetch("/api/vendors", {
+        method: "POST",
+        body: JSON.stringify({
+          ...vendorForm,
+          rating: Number(vendorForm.rating) || 5,
+        }),
+      });
       notify("ok", "הספק נוסף בהצלחה!");
-      setVendorForm({ name: "", specialty: "אינסטלציה", phone: "" });
+      setVendorForm({ name: "", specialty: "אינסטלציה", phone: "", rating: 5 });
+      setVendorSpecialtyQuery("");
+      setVendorSearchResults(null);
       await loadAll();
     } catch (err) {
       notify("err", err.message);
     }
+  }
+
+  async function handleSearchVendors(e) {
+    e.preventDefault();
+    const cleanQuery = vendorSpecialtyQuery.trim();
+    if (!cleanQuery) {
+      setVendorSearchResults(null);
+      return;
+    }
+    try {
+      const data = await apiFetch(`/api/vendors?specialty=${encodeURIComponent(cleanQuery)}`);
+      setVendorSearchResults(data.items || []);
+    } catch (err) {
+      notify("err", err.message);
+    }
+  }
+
+  function handleClearVendorSearch() {
+    setVendorSpecialtyQuery("");
+    setVendorSearchResults(null);
   }
 
   async function handleCreateAnnouncement(e) {
@@ -344,6 +374,14 @@ export default function App() {
     const matchPriority = priorityFilter === "הכל" || r.priority === priorityFilter;
     return matchStatus && matchPriority;
   });
+
+  const normalizedVendorQuery = vendorSpecialtyQuery.trim().toLowerCase();
+  const displayedVendors =
+    vendorSearchResults !== null
+      ? vendorSearchResults
+      : normalizedVendorQuery
+        ? vendors.filter((v) => (v.specialty || "").toLowerCase().includes(normalizedVendorQuery))
+        : vendors;
 
   return (
     <main className="container">
@@ -757,23 +795,68 @@ export default function App() {
                 <label>טלפון</label>
                 <input value={vendorForm.phone} onChange={(e) => setVendorForm({ ...vendorForm, phone: e.target.value })} placeholder="050-1234567" required />
               </div>
+              <div className="field">
+                <label htmlFor="vendor-rating">דירוג (1–5)</label>
+                <input
+                  id="vendor-rating"
+                  type="number"
+                  min="1"
+                  max="5"
+                  step="0.1"
+                  value={vendorForm.rating}
+                  onChange={(e) => setVendorForm({ ...vendorForm, rating: e.target.value })}
+                  required
+                />
+              </div>
               <button className="btn" type="submit">הוסף ספק</button>
             </form>
           </div>
 
           <div className="card">
-            <h2>מאגר ספקים מורשים ({vendors.length})</h2>
-            <ul className="list">
-              {vendors.map((v) => (
-                <li key={v.id} className="list-item">
-                  <div className="list-item-head">
-                    <strong>{v.name}</strong>
-                    <span className="status-pill status-ok">{v.specialty}</span>
-                  </div>
-                  <div className="muted">טלפון: {v.phone}</div>
-                </li>
-              ))}
-            </ul>
+            <h2>מאגר ספקים מורשים ({displayedVendors.length}/{vendors.length})</h2>
+            <form className="actions" onSubmit={handleSearchVendors} style={{ marginBottom: "0.75rem", alignItems: "flex-end" }}>
+              <div className="field" style={{ flex: "1 1 180px" }}>
+                <label htmlFor="vendor-specialty-search">חיפוש לפי התמחות</label>
+                <input
+                  id="vendor-specialty-search"
+                  value={vendorSpecialtyQuery}
+                  onChange={(e) => {
+                    setVendorSpecialtyQuery(e.target.value);
+                    if (vendorSearchResults !== null) setVendorSearchResults(null);
+                  }}
+                  placeholder="למשל: אינסטלציה, חשמל, מעליות..."
+                />
+              </div>
+              <button type="submit" className="btn small">חפש</button>
+              {(vendorSpecialtyQuery || vendorSearchResults !== null) && (
+                <button type="button" className="btn small secondary" onClick={handleClearVendorSearch}>
+                  נקה
+                </button>
+              )}
+            </form>
+            {displayedVendors.length === 0 ? (
+              <p className="muted">לא נמצאו ספקים התואמים לתחום ההתמחות המבוקש.</p>
+            ) : (
+              <ul className="list">
+                {displayedVendors.map((v) => {
+                  const ratingValue = Number(v.rating ?? 5).toFixed(1);
+                  return (
+                    <li key={v.id} className="list-item">
+                      <div className="list-item-head">
+                        <strong>{v.name}</strong>
+                        <div className="actions" style={{ gap: "0.4rem" }}>
+                          <span className="status-pill status-ok">{v.specialty}</span>
+                          <span className="status-pill status-warn" title="דירוג ספק">
+                            ★ {ratingValue}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="muted">טלפון: {v.phone} • דירוג: {ratingValue} / 5</div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
         </section>
       )}

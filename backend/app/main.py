@@ -295,6 +295,7 @@ class VendorCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=120)
     specialty: str = Field(..., min_length=2, max_length=100)
     phone: str = Field(..., min_length=6, max_length=30)
+    rating: float = Field(default=5.0, ge=1.0, le=5.0)
 
 
 class AIClassifyInput(BaseModel):
@@ -657,10 +658,14 @@ def update_service_request(request_id: int, payload: ServiceRequestUpdate):
 
 
 @app.get("/api/vendors")
-def list_vendors():
+def list_vendors(specialty: Optional[str] = None):
     client = require_supabase()
     try:
-        res = client.table("vendors").select("*").order("created_at", desc=True).execute()
+        query = client.table("vendors").select("*")
+        clean_specialty = (specialty or "").strip()
+        if clean_specialty:
+            query = query.ilike("specialty", f"%{clean_specialty}%")
+        res = query.order("created_at", desc=True).execute()
         return {"items": res.data or []}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"שגיאה בשליפת ספקים: {str(exc)}")
@@ -674,6 +679,7 @@ def create_vendor(payload: VendorCreate):
             "name": payload.name.strip(),
             "specialty": payload.specialty.strip(),
             "phone": payload.phone.strip(),
+            "rating": round(float(payload.rating), 1),
         }).execute()
         return {"item": (res.data or [None])[0]}
     except Exception as exc:
