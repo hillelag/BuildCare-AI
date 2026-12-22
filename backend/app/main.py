@@ -666,8 +666,21 @@ def pay_billing(charge_id: int):
 def dashboard_summary():
     client = require_supabase()
     try:
-        buildings = client.table("buildings").select("id, total_units").execute().data or []
-        requests = client.table("service_requests").select("id, status, safety_alert").execute().data or []
+        buildings = (
+            client.table("buildings")
+            .select("id, name, address, total_units")
+            .order("created_at", desc=True)
+            .execute()
+            .data
+            or []
+        )
+        requests = (
+            client.table("service_requests")
+            .select("id, building_id, status, priority, safety_alert")
+            .execute()
+            .data
+            or []
+        )
         vendors = client.table("vendors").select("id").execute().data or []
         charges = client.table("billing_charges").select("amount, status").execute().data or []
 
@@ -676,6 +689,48 @@ def dashboard_summary():
         safety_alerts = sum(1 for r in requests if r.get("safety_alert"))
         total_billed = sum(float(c.get("amount") or 0) for c in charges)
         total_paid = sum(float(c.get("amount") or 0) for c in charges if c.get("status") == "שולם")
+
+        building_ids = {b["id"] for b in buildings}
+        requests_by_building: dict[Optional[int], list[dict]] = {}
+        for req in requests:
+            bid = req.get("building_id")
+            key = bid if bid in building_ids else None
+            requests_by_building.setdefault(key, []).append(req)
+
+        buildings_overview = []
+        for b in buildings:
+            b_reqs = requests_by_building.get(b["id"], [])
+            buildings_overview.append({
+                "id": b["id"],
+                "name": b.get("name") or "",
+                "address": b.get("address") or "",
+                "total_units": int(b.get("total_units") or 0),
+                "total_requests": len(b_reqs),
+                "open_requests": sum(1 for r in b_reqs if r.get("status") == "פתוחה"),
+                "in_progress_requests": sum(1 for r in b_reqs if r.get("status") == "בטיפול"),
+                "closed_requests": sum(1 for r in b_reqs if r.get("status") == "סגורה"),
+                "critical_requests": sum(
+                    1 for r in b_reqs if r.get("priority") == "קריטית" or r.get("safety_alert")
+                ),
+                "safety_alerts": sum(1 for r in b_reqs if r.get("safety_alert")),
+            })
+
+        unassigned_reqs = requests_by_building.get(None, [])
+        if unassigned_reqs:
+            buildings_overview.append({
+                "id": None,
+                "name": "ללא שיוך לבניין",
+                "address": "—",
+                "total_units": 0,
+                "total_requests": len(unassigned_reqs),
+                "open_requests": sum(1 for r in unassigned_reqs if r.get("status") == "פתוחה"),
+                "in_progress_requests": sum(1 for r in unassigned_reqs if r.get("status") == "בטיפול"),
+                "closed_requests": sum(1 for r in unassigned_reqs if r.get("status") == "סגורה"),
+                "critical_requests": sum(
+                    1 for r in unassigned_reqs if r.get("priority") == "קריטית" or r.get("safety_alert")
+                ),
+                "safety_alerts": sum(1 for r in unassigned_reqs if r.get("safety_alert")),
+            })
 
         return {
             "buildings_count": len(buildings),
@@ -686,6 +741,7 @@ def dashboard_summary():
             "vendors_count": len(vendors),
             "total_billed": round(total_billed, 2),
             "total_paid": round(total_paid, 2),
+            "buildings_overview": buildings_overview,
         }
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"שגיאה בטעינת סיכום דשבורד: {str(exc)}")
