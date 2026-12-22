@@ -463,6 +463,54 @@ export default function App() {
           </div>
 
           <div className="card">
+            <h2>פירוט קריאות לכל בניין</h2>
+            {(summary?.buildings_overview || []).length === 0 ? (
+              <p className="muted">אין עדיין בניינים או קריאות להצגה.</p>
+            ) : (
+              <div style={{ overflowX: "auto" }}>
+                <table
+                  aria-label="פירוט קריאות לכל בניין"
+                  style={{ width: "100%", borderCollapse: "collapse", textAlign: "right", fontSize: "0.92rem" }}
+                >
+                  <thead>
+                    <tr style={{ borderBottom: "2px solid var(--border)", color: "var(--muted)" }}>
+                      <th style={{ padding: "0.6rem 0.75rem" }}>בניין</th>
+                      <th style={{ padding: "0.6rem 0.75rem" }}>דירות</th>
+                      <th style={{ padding: "0.6rem 0.75rem" }}>סה"כ קריאות</th>
+                      <th style={{ padding: "0.6rem 0.75rem" }}>פתוחות</th>
+                      <th style={{ padding: "0.6rem 0.75rem" }}>בטיפול</th>
+                      <th style={{ padding: "0.6rem 0.75rem" }}>סגורות</th>
+                      <th style={{ padding: "0.6rem 0.75rem" }}>קריטיות / בטיחות</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {summary.buildings_overview.map((b) => (
+                      <tr key={b.id ?? "unassigned"} style={{ borderBottom: "1px solid var(--border)" }}>
+                        <td style={{ padding: "0.65rem 0.75rem" }}>
+                          <strong>{b.name}</strong>
+                          {b.address && b.address !== "—" && (
+                            <div className="muted" style={{ fontSize: "0.82rem" }}>{b.address}</div>
+                          )}
+                        </td>
+                        <td style={{ padding: "0.65rem 0.75rem" }}>{b.total_units}</td>
+                        <td style={{ padding: "0.65rem 0.75rem" }}><strong>{b.total_requests}</strong></td>
+                        <td style={{ padding: "0.65rem 0.75rem" }}>{b.open_requests}</td>
+                        <td style={{ padding: "0.65rem 0.75rem" }}>{b.in_progress_requests}</td>
+                        <td style={{ padding: "0.65rem 0.75rem" }}>{b.closed_requests}</td>
+                        <td style={{ padding: "0.65rem 0.75rem" }}>
+                          <span className={`status-pill ${b.critical_requests > 0 ? "status-err" : "status-ok"}`}>
+                            {b.critical_requests}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="card">
             <h2>סטטוס תשתית ונתונים בזמן אמת</h2>
             <p className="muted">{health?.database_message || "בודק חיבור..."}</p>
             <button type="button" className="btn secondary" onClick={loadAll}>
