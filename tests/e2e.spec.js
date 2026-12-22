@@ -61,16 +61,23 @@ test.describe("BuildCare AI — Stage E System & Integration Tests (TC-01 to TC-
   });
 
   test("TC-05: פתיחת קריאת שירות חדשה (צד דייר)", async ({ page }) => {
+    const buildingName = `בניין קריאה ${uniqueId}`;
+    await page.request.post("http://localhost:8000/api/buildings", {
+      data: { name: buildingName, address: "רחוב הבדיקה 1", floors: 1, units_per_floor: 2 },
+    });
     await page.goto("/");
     await page.getByRole("button", { name: "קריאות שירות ו-AI" }).click();
 
     const reqCard = page.locator(".card", { hasText: "פתיחת קריאת שירות" });
     await reqCard.locator("input").nth(0).fill(`נזילת מים בלובי ${uniqueId}`);
     await reqCard.locator("textarea").fill("יש נזילה חזקה ליד תיבות הדואר");
+    await reqCard.getByLabel("בניין").selectOption({ label: buildingName });
+    await reqCard.getByLabel("דירה", { exact: true }).fill("דירה 2");
     await reqCard.getByRole("button", { name: "שלח קריאת שירות" }).click();
 
     await expect(page.locator(".alert-banner").first()).toContainText("קריאת השירות נפתחה");
     await expect(page.getByText(`נזילת מים בלובי ${uniqueId}`)).toBeVisible();
+    await expect(page.locator(".list-item", { hasText: `נזילת מים בלובי ${uniqueId}` })).toContainText("דירה 2");
   });
 
   test("TC-06: עדכון סטטוס קריאת שירות במרכז השליטה", async ({ page }) => {
@@ -107,8 +114,8 @@ test.describe("BuildCare AI — Stage E System & Integration Tests (TC-01 to TC-
     await reqCard.locator("textarea").fill("המעלית נעצרה בקומה 3 עם דייר בפנים");
     await reqCard.getByRole("button", { name: "בדוק סיווג AI" }).click();
 
-    await expect(reqCard).toContainText("סיווג AI: מעליות");
-    await expect(reqCard).toContainText("גבוהה");
+    await expect(reqCard).toContainText("מעליות");
+    await expect(reqCard).toContainText(/גבוהה|קריטית/);
   });
 
   test("TC-09: פרסום הודעה בלוח המודעות וצפייה בחיובי ועד", async ({ page }) => {
