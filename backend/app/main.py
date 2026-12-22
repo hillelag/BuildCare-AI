@@ -481,21 +481,48 @@ def create_building(payload: BuildingCreate):
             "total_units": total_units,
         }).execute()
         building = (res.data or [None])[0]
-        if building:
-            apartments_to_insert = []
-            unit_counter = 1
-            for floor in range(1, payload.floors + 1):
-                for _ in range(payload.units_per_floor):
-                    apartments_to_insert.append({
-                        "building_id": building["id"],
-                        "floor": floor,
-                        "unit_number": str(unit_counter),
-                        "resident_name": "",
-                    })
-                    unit_counter += 1
-            if apartments_to_insert:
-                client.table("apartments").insert(apartments_to_insert).execute()
+        if not building:
+            raise HTTPException(status_code=500, detail="שגיאה ביצירת בניין: לא התקבלו נתוני הבניין מהשרת")
+
+        apartments_to_insert = []
+        unit_counter = 1
+        for floor in range(1, payload.floors + 1):
+            for _ in range(payload.units_per_floor):
+                apartments_to_insert.append({
+                    "building_id": building["id"],
+                    "floor": floor,
+                    "unit_number": str(unit_counter),
+                    "resident_name": "",
+                })
+                unit_counter += 1
+
+        if apartments_to_insert:
+            try:
+                apt_res = client.table("apartments").insert(apartments_to_insert).execute()
+                if not apt_res.data:
+                    raise RuntimeError("לא נוצרו רשומות דירות במסד הנתונים")
+            except Exception as apt_exc:
+                # Roll back the building so no building exists without its apartments (AB#1602)
+                try:
+                    client.table("buildings").delete().eq("id", building["id"]).execute()
+                except Exception as cleanup_exc:
+                    logger.error(
+                        "Failed to roll back building %s after apartments creation error: %s",
+                        building["id"],
+                        cleanup_exc,
+                    )
+                    raise HTTPException(
+                        status_code=500,
+                        detail=f"יצירת הדירות נכשלה ({str(apt_exc)}), ומחיקת הבניין נכשלה גם היא ({str(cleanup_exc)})",
+                    )
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"יצירת הדירות נכשלה, הבניין נמחק כדי למנוע נתונים חלקיים: {str(apt_exc)}",
+                )
+
         return {"item": building}
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"שגיאה ביצירת בניין: {str(exc)}")
 

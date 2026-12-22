@@ -43,6 +43,7 @@ export default function App() {
   const [buildingForm, setBuildingForm] = useState({ name: "", address: "", floors: 4, units_per_floor: 2 });
   const [selectedApartments, setSelectedApartments] = useState([]);
   const [selectedBuildingName, setSelectedBuildingName] = useState("");
+  const [buildingError, setBuildingError] = useState("");
 
   // Service Requests & AI state (Sprints 2 & 3)
   const [requests, setRequests] = useState([]);
@@ -172,6 +173,7 @@ export default function App() {
 
   async function handleCreateBuilding(e) {
     e.preventDefault();
+    setBuildingError("");
     try {
       await apiFetch("/api/buildings", {
         method: "POST",
@@ -185,7 +187,10 @@ export default function App() {
       setBuildingForm({ name: "", address: "", floors: 4, units_per_floor: 2 });
       await loadAll();
     } catch (err) {
-      notify("err", err.message);
+      const message = err.message || "שגיאה ביצירת הבניין והדירות";
+      setBuildingError(message);
+      notify("err", message);
+      await loadAll();
     }
   }
 
@@ -478,6 +483,11 @@ export default function App() {
               </div>
               <button className="btn" type="submit">הקם בניין והפק דירות</button>
             </form>
+            {buildingError && (
+              <p role="alert" style={{ color: "var(--error-text)", fontWeight: 600, marginTop: "0.75rem", marginBottom: 0 }}>
+                {buildingError}
+              </p>
+            )}
           </div>
 
           <div className="card">
