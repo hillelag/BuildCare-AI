@@ -512,24 +512,88 @@ def list_apartments(building_id: int):
 
 # ---------- Sprint 2: Service Requests & Vendors ----------
 
+def _match_user_building_ids(client: Client, apt_label: str) -> set[int]:
+    """Infer building IDs whose name appears in the user's apartment_label."""
+    clean_apt = (apt_label or "").strip().lower()
+    if not clean_apt:
+        return set()
+    buildings = client.table("buildings").select("id, name").execute().data or []
+    return {
+        b["id"]
+        for b in buildings
+        if (b.get("name") or "").strip() and b["name"].strip().lower() in clean_apt
+    }
+
+
+def _is_my_request(req: dict, user: dict, user_building_ids: set[int]) -> bool:
+    name = (user.get("name") or "").strip().lower()
+    apt = (user.get("apt") or "").strip().lower()
+    req_reporter = (req.get("reporter_name") or "").strip().lower()
+    req_apt = (req.get("apartment_label") or "").strip().lower()
+    if name and req_reporter == name:
+        return True
+    # Match by apartment only when the user's building is known and matches the request's building
+    if apt and req_apt == apt and user_building_ids and req.get("building_id") in user_building_ids:
+        return True
+    return False
+
+
 @app.get("/api/requests")
-def list_service_requests():
+def list_service_requests(
+    scope: Optional[str] = None,
+    building_id: Optional[int] = None,
+    user: Optional[dict] = Depends(get_optional_user),
+):
     client = require_supabase()
+    clean_scope = (scope or "").strip().lower() or None
+    if clean_scope not in {None, "all", "mine", "building"}:
+        raise HTTPException(status_code=400, detail="ערך סינון לא חוקי")
+
+    if user and user.get("role") == "tenant" and clean_scope in {None, "all"}:
+        clean_scope = "mine"
+
+    if clean_scope == "mine" and user is None:
+        raise HTTPException(status_code=401, detail="נדרשת התחברות כדי לצפות בקריאות שלי")
+
     try:
-        res = client.table("service_requests").select("*").order("created_at", desc=True).execute()
-        return {"items": res.data or []}
+        query = client.table("service_requests").select("*").order("created_at", desc=True)
+        if building_id is not None:
+            query = query.eq("building_id", building_id)
+        rows = query.execute().data or []
+
+        if clean_scope == "mine":
+            user_building_ids = _match_user_building_ids(client, user.get("apt") or "")
+            rows = [r for r in rows if _is_my_request(r, user, user_building_ids)]
+        elif clean_scope == "building" and building_id is None:
+            if user is None:
+                raise HTTPException(status_code=400, detail="יש לבחור בניין או להתחבר כדי לסנן לפי בניין")
+            matched_ids = _match_user_building_ids(client, user.get("apt") or "")
+            if matched_ids:
+                rows = [r for r in rows if r.get("building_id") in matched_ids]
+            else:
+                apt_prefix = (user.get("apt") or "").split(",")[0].strip().lower()
+                if apt_prefix:
+                    rows = [r for r in rows if apt_prefix in (r.get("apartment_label") or "").lower()]
+                else:
+                    rows = []
+
+        return {"items": rows}
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"שגיאה בשליפת קריאות שירות: {str(exc)}")
 
 
 @app.post("/api/requests", status_code=201)
-def create_service_request(payload: ServiceRequestCreate):
+def create_service_request(payload: ServiceRequestCreate, user: Optional[dict] = Depends(get_optional_user)):
     client = require_supabase()
     ai_info = classify_issue_hebrew(payload.title, payload.description)
+    reporter_name = (user.get("name") if user else None) or payload.reporter_name.strip()
+    apartment_label = payload.apartment_label.strip() or (user.get("apt") if user else "") or "שטח ציבורי"
     try:
         res = client.table("service_requests").insert({
             "building_id": payload.building_id,
-            "apartment_label": payload.apartment_label.strip(),
+            "apartment_label": apartment_label,
             "title": payload.title.strip(),
             "description": payload.description.strip(),
             "location": payload.location.strip(),
@@ -537,7 +601,7 @@ def create_service_request(payload: ServiceRequestCreate):
             "priority": ai_info["priority"],
             "safety_alert": ai_info["safety_alert"],
             "status": "פתוחה",
-            "reporter_name": payload.reporter_name.strip(),
+            "reporter_name": reporter_name,
         }).execute()
         return {"item": (res.data or [None])[0], "ai_classification": ai_info}
     except Exception as exc:
