@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 
 const uniqueId = Date.now();
 const STAFF_SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE || "";
+const API_BASE = (process.env.API_URL || process.env.BASE_URL || "http://localhost:8000").replace(/\/$/, "");
 
 async function registerOpsUser(request, suffix) {
   if (!STAFF_SIGNUP_CODE) {
@@ -9,7 +10,7 @@ async function registerOpsUser(request, suffix) {
   }
   const email = `ops_${suffix}_${uniqueId}@buildcare.ai`;
   const password = "Pass1234!";
-  const res = await request.post("http://localhost:8000/api/auth/register", {
+  const res = await request.post(`${API_BASE}/api/auth/register`, {
     data: {
       full_name: "מנהל תפעול בדיקה",
       email,
@@ -45,7 +46,7 @@ test.describe("BuildCare AI — Stage E System & Integration Tests (TC-01 to TC-
     await expect(page.locator(".alert-banner")).toContainText("נרשמת והתחברת בהצלחה");
 
     // A management role without a valid staff code must be rejected
-    const denied = await page.request.post("http://localhost:8000/api/auth/register", {
+    const denied = await page.request.post(`${API_BASE}/api/auth/register`, {
       data: { full_name: "ללא הרשאה", email: `ops_${uniqueId}@buildcare.ai`, password: "Pass1234!", role: "ops" },
     });
     expect(denied.status()).toBe(403);
@@ -53,7 +54,7 @@ test.describe("BuildCare AI — Stage E System & Integration Tests (TC-01 to TC-
 
   test("TC-03: התחברות משתמש רשום למערכת (Login)", async ({ page }) => {
     const email = `login_${uniqueId}@buildcare.ai`;
-    await page.request.post("http://localhost:8000/api/auth/register", {
+    await page.request.post(`${API_BASE}/api/auth/register`, {
       data: { full_name: "מתן בדיקה", email, password: "Pass1234!", role: "tenant", apartment_label: "דירה 2" },
     });
 
@@ -69,7 +70,7 @@ test.describe("BuildCare AI — Stage E System & Integration Tests (TC-01 to TC-
 
   test("TC-04: הקמת בניין חדש ויצירת דירות אוטומטית", async ({ page }) => {
     // Non-ops (unauthenticated) request to create a building must be rejected (AB#1597)
-    const unauthRes = await page.request.post("http://localhost:8000/api/buildings", {
+    const unauthRes = await page.request.post(`${API_BASE}/api/buildings`, {
       data: { name: "ללא הרשאה", address: "רחוב 1", floors: 1, units_per_floor: 1 },
     });
     expect(unauthRes.status()).toBe(401);
@@ -100,7 +101,7 @@ test.describe("BuildCare AI — Stage E System & Integration Tests (TC-01 to TC-
   test("TC-05: פתיחת קריאת שירות חדשה (צד דייר)", async ({ page }) => {
     const opsUser = await registerOpsUser(page.request, "tc05");
     const buildingName = `בניין קריאה ${uniqueId}`;
-    const createRes = await page.request.post("http://localhost:8000/api/buildings", {
+    const createRes = await page.request.post(`${API_BASE}/api/buildings`, {
       headers: { Authorization: `Bearer ${opsUser.token}` },
       data: { name: buildingName, address: "רחוב הבדיקה 1", floors: 1, units_per_floor: 2 },
     });

@@ -853,3 +853,25 @@ def dashboard_summary():
         }
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"שגיאה בטעינת סיכום דשבורד: {str(exc)}")
+
+
+# ---------- Optional Static Frontend Hosting (Single-Service Cloud Deployments) ----------
+from pathlib import Path
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+_static_dir = Path(os.getenv("STATIC_DIR", str(Path(__file__).resolve().parent.parent / "static")))
+if (_static_dir / "index.html").is_file():
+    _assets_dir = _static_dir / "assets"
+    if _assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(_assets_dir)), name="assets")
+
+    @app.get("/{full_path:path}")
+    def serve_spa(full_path: str):
+        if full_path.startswith("api/") or full_path == "api":
+            raise HTTPException(status_code=404, detail="נתיב לא נמצא")
+        candidate = (_static_dir / full_path).resolve()
+        if full_path and str(candidate).startswith(str(_static_dir.resolve())) and candidate.is_file():
+            return FileResponse(str(candidate))
+        return FileResponse(str(_static_dir / "index.html"))
+

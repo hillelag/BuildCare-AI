@@ -1,0 +1,41 @@
+# Render.com Blueprint for BuildCare AI (alternative managed cloud deployment)
+# Connect this repository at https://dashboard.render.com/blueprints
+# and fill in the secret environment variables when prompted.
+services:
+  - type: web
+    name: buildcare-ai-backend
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile.prod
+    dockerContext: ./backend
+    healthCheckPath: /api/health
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_KEY
+        sync: false
+      - key: STAFF_SIGNUP_CODE
+        sync: false
+      - key: TOKEN_SECRET
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+
+  - type: web
+    name: buildcare-ai-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm install --no-audit --no-fund && VITE_API_URL="https://${BACKEND_HOST}" npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: BACKEND_HOST
+        fromService:
+          type: web
+          name: buildcare-ai-backend
+          envVarKey: RENDER_EXTERNAL_HOSTNAME

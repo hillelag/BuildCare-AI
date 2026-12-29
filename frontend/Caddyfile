@@ -1,0 +1,15 @@
+# Set APP_DOMAIN in .env (e.g. APP_DOMAIN=buildcare.example.com) for automatic HTTPS via Let's Encrypt.
+# Without APP_DOMAIN, Caddy listens on HTTP port 80 for temporary IP-based verification only.
+{$APP_DOMAIN::80} {
+	encode gzip
+
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}
